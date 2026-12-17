@@ -285,7 +285,7 @@
     const query = "kind=" + encodeURIComponent(kind) + "&ref=" + encodeURIComponent(ref) + (board ? "&board=" + encodeURIComponent(board) : "");
     const found = await SDK.fetchJSON(API + "/resolve?" + query);
     if (!found.allowed) throw new Error(found.reason || "Controls are off.");
-    if (!found.found) throw new Error("Hermes no longer has this item. It may have changed since the last refresh.");
+    if (!found.found) throw new Error("This item changed or is no longer available. Refresh and check its status before trying again.");
     return found;
   }
 
@@ -339,7 +339,7 @@
     assign: "Assigned",
     pause: "Paused",
     resume: "Resumed",
-    run_now: "Started",
+    run_now: "Run requested",
     fix: "Tracking your fix"
   };
 
@@ -680,6 +680,7 @@
             el("td", { "data-label": "Issues", className: agent.issues ? null : "olympus-cell-quiet" }, agent.issues ? el("span", { className: "olympus-issues" }, plural(agent.issues, "issue")) : el("span", { className: "olympus-muted" }, "None")),
             el("td", { className: "olympus-cell-action" },
               next ? el(ActionButton, {
+                key: next.item.key,
                 action: next.action,
                 subject: next.item.title,
                 agentId: agent.id,
@@ -759,7 +760,8 @@
         job.state === "error" ? el("small", { className: "olympus-error-text" }, job.last_error || "Last run failed") : null
       ),
       el("div", { className: "olympus-work-actions" },
-        asList(job.actions).map((action) => el(ActionButton, { key: action.id, action, subject: job.label, agentId, agents: ctx.agents, controls: ctx.controls, onDone: ctx.onActionDone }))
+        asList(job.actions).filter((action) => job.enabled || action.id === "resume").map((action) =>
+          el(ActionButton, { key: action.id, action, subject: job.label, agentId, agents: ctx.agents, controls: ctx.controls, onDone: ctx.onActionDone }))
       )
     );
   }
@@ -1794,13 +1796,14 @@
     const data = attribution || {};
     const jobs = asList(data.cron && data.cron.jobs);
     const tasks = asList(data.background && data.background.tasks);
-    if (!Number(data.window_cost_usd || 0) && !jobs.length && !tasks.length) return null;
+    const hasSpend = Number(data.window_cost_usd) > 0 || jobs.length || tasks.length;
     return el(CheckSection, {
       id: "olympus-check-spend",
       title: "Where spend goes",
       link: "/analytics",
-      lead: formatMoney(data.window_cost_usd) + " across sessions in the last " + (data.window_days || 7) + " days: " +
+      lead: hasSpend ? formatMoney(data.window_cost_usd) + " across sessions in the last " + (data.window_days || 7) + " days. " +
         formatMoney(data.cron && data.cron.total_cost_usd) + " scheduled, " + formatMoney(data.background && data.background.total_cost_usd) + " in background tasks."
+        : "No session costs or job usage recorded in the last " + (data.window_days || 7) + " days. Unpriced runs can still use tokens."
     },
       jobs.length ? el("table", { className: "olympus-table" },
         el("caption", { className: "olympus-sr-only" }, "Scheduled jobs by estimated cost"),

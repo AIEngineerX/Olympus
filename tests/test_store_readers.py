@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from dashboard import plugin_api
+from gateway_runtime import running_gateway
 
 
 class StoreReadersTest(unittest.TestCase):
@@ -201,21 +202,11 @@ class StoreReadersTest(unittest.TestCase):
     def test_profiles_served_by_the_default_multiplexer_read_as_running(self):
         # A satellite profile has no gateway.pid of its own; the live default
         # gateway lists it in gateway_state.json served_profiles.
-        import subprocess
-        import sys
-
         (self.home / "config.yaml").write_bytes(b"model: {}\n")
         for name in ("coder", "solo"):
             (self.home / "profiles" / name).mkdir(parents=True)
-        gateway = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "gateway"])
-        try:
-            (self.home / "gateway.pid").write_bytes(json.dumps({"pid": gateway.pid, "kind": "hermes-gateway"}).encode("utf-8"))
-            (self.home / "gateway_state.json").write_bytes(json.dumps({"served_profiles": ["default", "coder"]}).encode("utf-8"))
-
+        with running_gateway(self.home, served=("coder",)):
             by_name = {p["name"]: p for p in plugin_api.collect_profiles()}
-        finally:
-            gateway.kill()
-            gateway.wait()
 
         self.assertEqual((by_name["default"]["gateway_state"], by_name["default"]["gateway_mode"]), ("running", "own"))
         self.assertEqual((by_name["coder"]["gateway_state"], by_name["coder"]["gateway_mode"]), ("running", "multiplexed"))

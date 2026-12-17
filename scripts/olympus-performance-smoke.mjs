@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   backendCompatibilityStatus,
+  smokeToken,
   commandExists,
   defaultHermesHome,
   ensureDashboardLink,
@@ -58,6 +59,8 @@ function requestText(url, options = {}, timeoutMs = 10000) {
 }
 
 async function fetchSessionToken(url) {
+  const token = smokeToken(url);
+  if (token) return token;
   const response = await requestText(url);
   const match = response.body.match(/window\.__HERMES_SESSION_TOKEN__="([^"]+)"/);
   return match ? match[1] : "";
@@ -97,6 +100,7 @@ async function backendCompatibilityHint(sessionToken, routeStatus) {
 }
 
 async function startHermesIfNeeded() {
+  if (process.env.OLYMPUS_SMOKE_URL || smokeToken(baseUrl)) return null;
   if (await isHermesDashboard(baseUrl)) return null;
   if (!commandExists("hermes")) {
     throw new Error("hermes command is not installed; start Hermes yourself or install Hermes before running performance smoke.");

@@ -46,6 +46,12 @@ dashboard.
 
 ## OSS review checklist
 
+For an already running test dashboard, set `OLYMPUS_SMOKE_URL` to its
+Olympus page. On Hermes versions that require sign-in, supply the isolated
+server's session token as `OLYMPUS_SMOKE_TOKEN` in the test process only.
+This requires a loopback URL. The live browser check uses a one-use Hermes
+window ticket. Never commit tokens or include them in test output.
+
 Before publishing or opening a PR:
 
 1. Run `npm run verify`.

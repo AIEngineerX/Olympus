@@ -302,6 +302,12 @@ test.describe("Olympus behaviour", () => {
     await expect(page.locator(".olympus-inspector")).toBeVisible();
   });
 
+  test("a paused job only offers Resume, even with an older action list", async ({ page }) => {
+    await openPage(page, { state: "noisy", agent: "profile:researcher" });
+    const paused = page.locator(".olympus-inspector .olympus-work-row").filter({ hasText: "Competitor price watch" });
+    await expect(paused.getByRole("button")).toHaveText(["Resume"]);
+  });
+
   test("pausing an agent's schedule pauses each of its enabled jobs", async ({ page }) => {
     await openPage(page, { state: "noisy", agent: "profile:researcher" });
     await page.getByRole("button", { name: "Pause all scheduled" }).click();

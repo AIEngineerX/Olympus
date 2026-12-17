@@ -78,6 +78,11 @@ what it will do and waits for you to confirm. Hermes' own API does the work
 (`/api/cron/jobs/...` and the Kanban plugin's task routes), and Olympus records
 each action in its log.
 
+Cron controls check the owning profile and current pause state when you
+confirm. Paused jobs offer **Resume** only. A missed run may start on resume.
+**Run now** asks Hermes to run the enabled job including any delivery. Check
+the result in Cron. Pausing stops future runs and leaves active runs alone.
+
 To turn every control off:
 
 ```yaml

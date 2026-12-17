@@ -82,8 +82,8 @@ class CostAttributionTest(unittest.TestCase):
         cron = attribution["cron"]
         self.assertEqual(cron["total_cost_usd"], 4.0)
         jobs = {job["label"]: job for job in cron["jobs"]}
-        big = jobs[plugin_api.public_ref("job-big", "cron")]
-        small = jobs[plugin_api.public_ref("job-small", "cron")]
+        big = jobs[plugin_api.cron_ref("default", "job-big")]
+        small = jobs[plugin_api.cron_ref("default", "job-small")]
         self.assertEqual((big["fires"], big["tokens"], big["errors"], big["est_cost_usd"]), (2, 80000, 1, 3.2))
         self.assertEqual((small["fires"], small["tokens"], small["silent_runs"], small["est_cost_usd"]), (1, 20000, 1, 0.8))
         self.assertEqual(big["avg_duration_seconds"], 45.0)

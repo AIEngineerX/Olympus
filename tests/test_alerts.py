@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from dashboard import plugin_api
+from gateway_runtime import running_gateway
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -108,13 +109,8 @@ class AlertsTest(unittest.TestCase):
         con.execute("UPDATE tasks SET assignee = 'coder' WHERE id = 't-ready'")
         con.commit()
         con.close()
-        gateway = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", "gateway"])
-        try:
-            (self.home / "gateway.pid").write_bytes(json.dumps({"pid": gateway.pid, "kind": "hermes-gateway"}).encode("utf-8"))
+        with running_gateway(self.home):
             scan = plugin_api.scan_hermes()
-        finally:
-            gateway.kill()
-            gateway.wait()
 
         keys = {alert["key"].split(":")[0] for alert in plugin_api.build_alerts(scan, {"days": []}, self.now)}
 
@@ -124,13 +120,8 @@ class AlertsTest(unittest.TestCase):
 
     def test_overdue_job_alerts_when_its_gateway_is_running(self):
         self._cron([{"id": "job-late", "name": "sync", "enabled": True, "next_run_at": iso(self.now - 2 * 3600)}])
-        gateway = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", "gateway"])
-        try:
-            (self.home / "gateway.pid").write_bytes(json.dumps({"pid": gateway.pid, "kind": "hermes-gateway"}).encode("utf-8"))
+        with running_gateway(self.home):
             scan = plugin_api.scan_hermes()
-        finally:
-            gateway.kill()
-            gateway.wait()
 
         keys = {alert["key"].split(":")[0] for alert in plugin_api.build_alerts(scan, {"days": []}, self.now)}
 
