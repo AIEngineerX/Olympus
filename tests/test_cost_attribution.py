@@ -89,6 +89,25 @@ class CostAttributionTest(unittest.TestCase):
         self.assertEqual(big["avg_duration_seconds"], 45.0)
         self.assertEqual(cron["jobs"][0]["label"], big["label"])
 
+    def test_copied_job_ids_keep_separate_costs_and_owners(self):
+        second = self.home / "profiles" / "second"
+        (second / "cron").mkdir(parents=True)
+        (second / "cron/jobs.json").write_text(json.dumps({"jobs": [{"id": "job-big", "enabled": True}]}))
+        (second / "cron/usage_audit.jsonl").write_text(json.dumps({
+            "ts": iso(self.now - 600), "job_id": "job-big", "total_tokens": 500,
+        }) + "\n")
+        con = sqlite3.connect(second / "state.db")
+        con.execute("CREATE TABLE sessions (id TEXT, source TEXT, started_at REAL, ended_at REAL, last_activity_at REAL, "
+                    "actual_cost_usd REAL, estimated_cost_usd REAL)")
+        con.execute("INSERT INTO sessions VALUES ('cron-1', 'cron', ?, ?, ?, 7.0, NULL)", (self.now - 600,) * 3)
+        con.commit()
+        con.close()
+
+        jobs = self._attribution()["cron"]["jobs"]
+        self.assertEqual(len({row["job_ref"] for row in jobs}), 3)
+        owners = {row["tokens"]: (plugin_api.resolve("cron", row["job_ref"])["profile"], row["est_cost_usd"]) for row in jobs}
+        self.assertEqual(owners, {80000: ("default", 3.2), 20000: ("default", 0.8), 500: ("second", 7.0)})
+
     def test_background_tasks_are_grouped_and_windowed(self):
         background = self._attribution()["background"]
 

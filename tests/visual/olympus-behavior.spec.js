@@ -302,6 +302,29 @@ test.describe("Olympus behaviour", () => {
     await expect(page.locator(".olympus-inspector")).toBeVisible();
   });
 
+  test("a poll cannot change the action behind the focused roster confirmation", async ({ page }) => {
+    await page.clock.install();
+    await openPage(page, { state: "noisy" });
+    const row = page.locator('tr[data-agent="profile:writer"]');
+    for (const [before, after] of [["Run now", "Resume"], ["Resume", "Run now"]]) {
+      await row.getByRole("button", { name: before, exact: true }).click();
+      await expect(row.getByRole("button", { name: "Confirm" })).toBeFocused();
+      await page.evaluate((label) => {
+        const data = window.__OLYMPUS_FIXTURE_DATA__;
+        const snapshot = window.__OLYMPUS_FIXTURE_AGENTS__.labelled;
+        const item = data.needs_you.find((entry) => entry.key === "cron_failed:job-changelog");
+        const scheduled = snapshot.needs_you.find((entry) => entry.key === item.key).actions;
+        const resume = snapshot.details["profile:researcher"].cron.flatMap((job) => job.actions).find((a) => a.id === "resume");
+        const target = scheduled[0].target;
+        item.actions = label === "Resume" ? [{ ...resume, target: { ...target, ref: target.ref + ":paused" } }] : scheduled;
+      }, after);
+      await page.clock.runFor(10500);
+      await expect(row.getByRole("button", { name: after, exact: true })).toBeVisible();
+      await expect(row.getByRole("dialog")).toHaveCount(0);
+    }
+    expect(await writes(page)).toEqual([]);
+  });
+
   test("a paused job only offers Resume, even with an older action list", async ({ page }) => {
     await openPage(page, { state: "noisy", agent: "profile:researcher" });
     const paused = page.locator(".olympus-inspector .olympus-work-row").filter({ hasText: "Competitor price watch" });

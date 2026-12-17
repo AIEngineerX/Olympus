@@ -105,7 +105,7 @@ class PrivacyContractTest(unittest.TestCase):
         store.write_text(json.dumps({"jobs": [job]}))
         run = plugin_api.agent("profile:default")["cron"][0]["actions"][0]
         self.assertEqual(run["id"], "run_now")
-        for marker in ({"enabled": False}, {"state": "paused"}, {"paused_at": "2026-12-17T00:00:00Z"}):
+        for marker in ({"enabled": False}, {"state": "paused"}, {"state": " paused "}, {"paused_at": "2026-12-17T00:00:00Z"}):
             store.write_text(json.dumps({"jobs": [{**job, **marker}]}))
             self.assertFalse(plugin_api.resolve("cron", run["target"]["ref"])["found"])
             detail = plugin_api.agent("profile:default")

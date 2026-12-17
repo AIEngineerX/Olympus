@@ -10,6 +10,7 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Cron controls and cost attribution distinguish copied jobs with the same
   ID in different profiles. Ambiguous and outdated confirmations fail closed.
+  Existing cron alerts may repeat once after upgrade as their identifiers change.
 - Paused jobs offer Resume only. Confirmations explain delivery, missed runs
   and what happens to work already in progress. Refresh open tabs on upgrade.
 - Gateway checks use a real Hermes process. Authenticated dashboard checks

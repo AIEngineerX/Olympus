@@ -1691,7 +1691,7 @@ def cron_ref(profile: str, job_id: str) -> str:
 
 
 def cron_enabled(job: Dict[str, Any]) -> bool:
-    return bool(job.get("enabled", True)) and job.get("state") != "paused" and not job.get("paused_at")
+    return bool(job.get("enabled", True)) and str(job.get("state", "")).strip() != "paused" and not job.get("paused_at")
 
 
 def cron_control_ref(ref: str, enabled: bool) -> str:

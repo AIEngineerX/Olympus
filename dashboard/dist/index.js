@@ -680,7 +680,7 @@
             el("td", { "data-label": "Issues", className: agent.issues ? null : "olympus-cell-quiet" }, agent.issues ? el("span", { className: "olympus-issues" }, plural(agent.issues, "issue")) : el("span", { className: "olympus-muted" }, "None")),
             el("td", { className: "olympus-cell-action" },
               next ? el(ActionButton, {
-                key: next.item.key,
+                key: JSON.stringify([next.item.key, next.action.id, next.action.target.ref]),
                 action: next.action,
                 subject: next.item.title,
                 agentId: agent.id,
@@ -845,6 +845,7 @@
       effect: "Pause " + plural(pauses.length, "scheduled job") + " for " + agent.label + " until you resume " + (pauses.length === 1 ? "it." : "them.")
     };
     return el(ActionButton, {
+      key: JSON.stringify([agent.id, refs]),
       action: combined,
       subject: plural(pauses.length, "scheduled job"),
       agentId: agent.id,
