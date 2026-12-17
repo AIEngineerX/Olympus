@@ -50,17 +50,30 @@ run cannot qualify a candidate. If Windows maps `python3` to the Store, use
 1. Build from the reviewed tree. Install into an empty test home and upgrade
    a second home from the previous package. Enable Olympus and reload the
    host. Check discovery, route, manifest, saved history and live API.
-2. For cron changes, use two profiles with a copied job ID, a harmless
-   no-agent script and local delivery. Verify Resume, Run now, Pause and
-   Pause all against Hermes and the resulting job records. Only the chosen
-   profile should change. Pause between opening and confirming a run and
-   check that no trigger reaches Hermes.
+2. Run `python tests/hermes_cron_contract.py` with the pinned Hermes
+   interpreter and source. In the installed dashboard, check two profiles
+   sharing a job ID, edited and paused jobs, a multi-job selection and a
+   completed single-run job. Confirm no cron mutation can be issued from
+   the roster, queue, inspector or a stale confirmation. Verify the Open
+   Cron link and that Kanban still works. Close old tabs before upgrades.
 3. Set `dashboard.olympus.controls: false`. Confirm the UI hides actions and
    resolution is denied. Restore the previous reviewed plugin revision in
    the test home, keeping controls off. Reload and verify data and jobs.
 4. Stop temporary services and discard credentials. Inspect the staged diff
    for local paths, secrets and generated files. Run the identity checks
    before committing. Package only tracked release files from that commit.
+
+### Before restoring cron controls
+
+Require Hermes to check the exact profile and ID, revision of executable
+content and delivery, and expected state in the same operation that
+claims or changes a job. A trigger must never force a paused job.
+Use local delivery and no-agent scripts. After resolving but before
+sending the write, delete the selected copy, pause the job or change its
+script. Each request must be rejected without changing any profile or
+executing a job. For bulk actions preflight the selection, change a later
+target mid-batch, then check the UI and log against every job's outcome.
+Repeat with a completed job and verify it cannot be reactivated.
 
 ## 4. Promote only with authorization
 

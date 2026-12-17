@@ -30,9 +30,8 @@ tracking, cron spend and backlog triage. No controls.
 
 ## Next
 
-Bring the roster, Needs-you queue and inspector to Desktop, with cron Pause and
-Resume through `host.request("cron.manage", …)`. Every other control says to
-act in the web dashboard and links to the page that owns it.
+Keep cron changes in Hermes Cron. Restoring controls requires host-side
+checks for the exact profile, job revision and state at execution.
 
 ## Preflight
 

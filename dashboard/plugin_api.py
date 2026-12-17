@@ -1690,15 +1690,6 @@ def cron_ref(profile: str, job_id: str) -> str:
     return "cron:" + hashlib.sha256(key).hexdigest()[:24]
 
 
-def cron_enabled(job: Dict[str, Any]) -> bool:
-    return bool(job.get("enabled", True)) and str(job.get("state", "")).strip() != "paused" and not job.get("paused_at")
-
-
-def cron_control_ref(ref: str, enabled: bool) -> str:
-    # A confirmation opened before a pause must not resolve to a force-run.
-    return ref if enabled else ref + ":paused"
-
-
 def _cron_rows(
     jobs: List[Any],
     raw_profile: str,
@@ -1711,9 +1702,13 @@ def _cron_rows(
         if not isinstance(job, dict) or not job.get("id"):
             continue
         last_status = job.get("last_status")
-        enabled = cron_enabled(job)
+        stored = str(job.get("state", "")).strip()
+        completed = stored == "completed"
+        enabled = bool(job.get("enabled", True)) and stored not in ("paused", "completed", "error") and not job.get("paused_at")
         error = job.get("last_error") or job.get("last_delivery_error")
-        state = "error" if error or last_status == "error" else ("scheduled" if enabled else "paused")
+        state = "completed" if completed else ("scheduled" if enabled else "paused")
+        if error or last_status == "error" or stored == "error":
+            state = "error"
         tools_failed = None if state == "error" else tool_failures.get(str(job.get("id")))
         last_error = public_error(error)
         if tools_failed:
@@ -1729,8 +1724,10 @@ def _cron_rows(
             "label": public_label(job.get("name"), job_ref, "cron"),
             "state": state,
             "enabled": enabled,
+            "completed": completed,
+            "schedule_error": stored == "error",
             "schedule": cron_schedule_display(job),
-            "next_run_at": ts_to_iso(job.get("next_run_at")),
+            "next_run_at": None if completed else ts_to_iso(job.get("next_run_at")),
             "last_run_at": ts_to_iso(job.get("last_run_at")),
             "last_status": last_status,
             "last_error": last_error,
@@ -3514,17 +3511,6 @@ def task_actions(task: Dict[str, Any], who: str, now: float) -> List[Dict[str, A
     return []
 
 
-def cron_actions(job: Dict[str, Any], who: str) -> List[Dict[str, Any]]:
-    label = display_name(job["label"], job["id"], "Job")
-    target = {"kind": "cron", "ref": cron_control_ref(job["id"], job["enabled"]), "name": label}
-    if not job["enabled"]:
-        return [_action("resume", target, f"Resume {label} for {who} ({job.get('schedule') or 'as configured'}). A missed run may start immediately.")]
-    return [
-        _action("run_now", target, f"Request a run of {label} for {who} now. This runs the real job, including any delivery."),
-        _action("pause", target, f"Pause future runs of {label} for {who} until you resume it. A run already in progress will continue."),
-    ]
-
-
 # How an agent's own sessions behave: what Kanban cannot show. Each signal
 # reads the sessions Olympus scanned for that agent; warnings join the
 # Needs-you queue on that agent, notes stay in its inspector.
@@ -3657,7 +3643,6 @@ def build_needs_you(
 
     for raw, jobs in group_cron_by_profile(cron).items():
         agent = agents.get(raw)
-        who = agent["label"] if agent else "this agent"
         for job in jobs:
             label = display_name(job["label"], job["id"], "Job")
             if job.get("state") == "error":
@@ -3665,7 +3650,7 @@ def build_needs_you(
                     f"cron_failed:{job['id']}", "cron_failed", "critical", agent,
                     f"{label} ran, but every tool call failed" if job.get("tools_failed") else f"{label} failed on its last run",
                     job.get("last_error") or "Its last run reported an error.",
-                    job.get("last_run_at"), cron_actions(job, who), "/cron",
+                    job.get("last_run_at"), [], "/cron",
                 ))
                 continue
             due = parse_iso_ts(job.get("next_run_at"))
@@ -3674,7 +3659,7 @@ def build_needs_you(
                     f"cron_overdue:{job['id']}", "cron_overdue", "critical", agent,
                     f"{label} is {int((now - due) // 60)} min overdue",
                     "Hermes runs scheduled jobs from the gateway's cron ticker. An overdue job means the ticker is not running for this agent.",
-                    job.get("next_run_at"), cron_actions(job, who)[:1], "/cron",
+                    job.get("next_run_at"), [], "/cron",
                 ))
 
     cron_by_profile = group_cron_by_profile(cron)
@@ -4110,7 +4095,7 @@ def build_agent_detail(scan: Dict[str, Any], agent_id: str, actions: List[Dict[s
     who = str(profile["label"])
     row = next(a for a in scan["agents"]["agents"] if a["id"] == agent_id)
     jobs = [
-        {**strip_internal(job), "label": display_name(job["label"], job["id"], "Job"), "actions": cron_actions(job, who)}
+        {**strip_internal(job), "label": display_name(job["label"], job["id"], "Job"), "actions": []}
         for job in scan["cron"] if cron_profile(job) == raw
     ]
     # Kanban owns the board; the inspector shows only what this agent is
@@ -5487,20 +5472,6 @@ def run_detail(ref: str) -> Dict[str, Any]:
 
 def resolve_ref(kind: str, ref: str, board: Optional[str] = None) -> Optional[Dict[str, str]]:
     """Raw Hermes ids behind a public ref, read fresh from Hermes' stores."""
-    if kind == "cron":
-        match = None
-        for raw_profile, home in profile_stores(collect_profiles()):
-            data = read_json(home / "cron" / "jobs.json") or {}
-            for job in as_list(data.get("jobs") if isinstance(data, dict) else None):
-                if not isinstance(job, dict) or not job.get("id"):
-                    continue
-                identity = cron_ref(raw_profile, job["id"])
-                if identity != ref.removesuffix(":paused"):
-                    continue
-                if match or cron_control_ref(identity, cron_enabled(job)) != ref:
-                    return None
-                match = {"job_id": str(job["id"]), "profile": raw_profile}
-        return match
     if kind == "task":
         for found_board in discover_kanban_boards():
             if board is not None and found_board["slug"] != board:
@@ -5529,13 +5500,15 @@ def resolve_ref(kind: str, ref: str, board: Optional[str] = None) -> Optional[Di
 def resolve(kind: str, ref: str, board: Optional[str] = None) -> Dict[str, Any]:
     """Raw ids for one confirmed control, looked up at click time.
 
-    Payloads carry only public refs; the page asks for the raw cron job id,
-    task id and board, or profile name immediately before it calls Hermes'
-    own endpoint. Refused when controls are turned off.
+    Only Kanban task and profile controls can be resolved.
     """
     refresh_expose_local_labels()
     if not controls_enabled():
         return {"allowed": False, "reason": "Controls are off (dashboard.olympus.controls is false in config.yaml)."}
+    # Older tabs also use this endpoint. Hermes treats profile as a hint
+    # and its trigger can force a paused job after a successful lookup.
+    if kind == "cron":
+        return {"allowed": False, "reason": "Cron is read-only in Olympus. Open Hermes Cron and verify the profile and job."}
     found = resolve_ref(kind, ref, board)
     return {"allowed": True, "found": found is not None, **(found or {})}
 
@@ -5543,7 +5516,7 @@ def resolve(kind: str, ref: str, board: Optional[str] = None) -> Dict[str, Any]:
 @router.post("/actions")
 def log_action(action: str, kind: str, ref: str, label: str, ok: bool, agent: Optional[str] = None, detail: Optional[str] = None) -> Dict[str, Any]:
     """Record a control the operator confirmed and what Hermes answered."""
-    if action not in ACTION_LABELS or kind not in ("task", "cron"):
+    if kind != "task" or action not in ("answer", "retry", "reclaim", "reassign", "assign"):
         return {"recorded": False, "reason": "not an Olympus control"}
     con = history_db()
     try:

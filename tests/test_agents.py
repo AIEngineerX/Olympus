@@ -191,9 +191,9 @@ class GatewayAgentsTest(AgentsHome):
         self.assertEqual(answer["since"], iso(int(self.now) - 7200))  # when it blocked, not when it was created
         self.assertEqual([a["id"] for a in stalled["actions"]], ["reclaim", "reassign"])
         self.assertIn("heartbeat stale", stalled["detail"])
-        self.assertEqual([a["id"] for a in cron_failed["actions"]], ["run_now", "pause"])
+        self.assertEqual(cron_failed["actions"], [])
         self.assertEqual(cron_failed["detail"], "provider timeout")
-        self.assertEqual(cron_failed["actions"][1]["effect"], "Pause future runs of Weekly post for Writer until you resume it. A run already in progress will continue.")
+        self.assertEqual(cron_failed["link"], "/cron")
         self.assertEqual(offline["actions"], [])
         self.assertIn("1 scheduled job waits on it. Start it with: hermes -p ops gateway start", offline["detail"])
         self.assertEqual([a["id"] for a in orphan["actions"]], ["assign"])
@@ -256,7 +256,7 @@ class AgentsTest(AgentsHome):
         self.assertEqual(coder_texts[:3], ["Blocked: Pick a database", "Worker crashed: Pick a database", "Claimed: Pick a database"])
 
         writer = plugin_api.agent("profile:writer")
-        self.assertEqual([a["id"] for a in writer["cron"][0]["actions"]], ["run_now", "pause"])
+        self.assertEqual(writer["cron"][0]["actions"], [])
         self.assertIn({"at": iso(self.now - 900), "kind": "cron", "text": "Ran Weekly post", "detail": "provider timeout", "state": "error"},
                       writer["timeline"])
         self.assertEqual(plugin_api.agent("profile:nobody"), {"found": False})
@@ -302,7 +302,8 @@ class AgentsTest(AgentsHome):
         failed = [item for item in scan["needs_you"] if item["kind"] == "cron_failed" and item["agent"]["label"] == "Quiet"]
         self.assertEqual([item["title"] for item in failed], ["Status digest ran, but every tool call failed"])
         self.assertEqual(failed[0]["detail"], "Hermes recorded the run as OK, but its only tool call failed. read_file: File not found: [redacted-path]")
-        self.assertEqual([a["id"] for a in failed[0]["actions"]], ["run_now", "pause"])
+        self.assertEqual(failed[0]["actions"], [])
+        self.assertEqual(failed[0]["link_label"], "Open Cron")
         rows = {row["label"]: row for row in scan["agents"]["agents"]}
         self.assertEqual(rows["Quiet"]["status_label"], "Failed")
         # The run counts against the week as well; Morning brief's old failure is history.
@@ -343,29 +344,35 @@ class AgentsTest(AgentsHome):
     def test_refs_resolve_to_raw_ids_only_at_click_time(self):
         scan = plugin_api.scan_hermes()
         queue = {item["kind"]: item for item in scan["needs_you"]}
-        cron_ref = queue["cron_failed"]["actions"][0]["target"]["ref"]
         task_target = queue["answer"]["actions"][0]["target"]
         writer_id = queue["cron_failed"]["agent"]["id"]
 
-        self.assertEqual(plugin_api.resolve("cron", cron_ref), {"allowed": True, "found": True, "job_id": "job-w-1", "profile": "writer"})
         self.assertEqual(plugin_api.resolve("task", task_target["ref"], task_target["board"]),
                          {"allowed": True, "found": True, "task_id": "t-answer", "board": "default"})
         self.assertEqual(plugin_api.resolve("profile", writer_id), {"allowed": True, "found": True, "profile": "writer"})
         self.assertEqual(plugin_api.resolve("task", "task:0000000000"), {"allowed": True, "found": False})
 
         self.configure(controls=False)
-        refused = plugin_api.resolve("cron", cron_ref)
+        refused = plugin_api.resolve("task", task_target["ref"], task_target["board"])
         self.assertFalse(refused["allowed"])
-        self.assertNotIn("job_id", refused)
+        self.assertNotIn("task_id", refused)
         self.assertFalse(plugin_api.overview_payload(plugin_api.scan_hermes())["controls"])
 
     def test_confirmed_actions_are_logged_and_shown_on_the_agent(self):
         self.configure(expose_local_labels=True)
 
-        self.assertEqual(plugin_api.log_action("pause", "cron", "job-w-1", "Weekly post", True, agent="profile:writer"), {"recorded": True})
-        self.assertEqual(plugin_api.log_action("delete", "cron", "job-w-1", "Weekly post", True), {"recorded": False, "reason": "not an Olympus control"})
-        plugin_api.log_action("retry", "task", "t-transient", "Fetch the feed", False, agent="profile:default", detail="409: blocked by parent")
-        plugin_api.log_action("resume", "cron", "cron:7f3a9c21e0:paused", "Nightly digest", True, agent="profile:default")
+        self.assertFalse(plugin_api.log_action("pause", "cron", "job-w-1", "Weekly post", True)["recorded"])
+        self.assertFalse(plugin_api.log_action("pause", "task", "t-answer", "Pick a database", True)["recorded"])
+        # Preserve the history written by older releases across the upgrade.
+        con = plugin_api.history_db()
+        plugin_api.record_action(con, {"action": "pause", "target_kind": "cron", "target_ref": "job-w-1",
+                                       "label": "Weekly post", "ok": True, "agent": "profile:writer"})
+        plugin_api.record_action(con, {"action": "resume", "target_kind": "cron", "target_ref": "cron:7f3a9c21e0:paused",
+                                       "label": "Nightly digest", "ok": True, "agent": "profile:default"})
+        con.close()
+        result = plugin_api.log_action("retry", "task", "t-transient", "Fetch the feed", False,
+                                       agent="profile:default", detail="409: blocked by parent")
+        self.assertTrue(result["recorded"])
 
         writer = plugin_api.agent("profile:writer")
         default = plugin_api.agent("profile:default")
@@ -379,9 +386,9 @@ class AgentsTest(AgentsHome):
         self.configure(expose_local_labels=False)
         events = [event for event in plugin_api.agent("profile:default")["timeline"] if event["kind"] == "action"]
         self.assertEqual([event["text"] for event in events],
-                         ["You chose Resume: Job 7f3a", f"You chose Retry: Task {plugin_api.safe_id('t-transient', 'task')[5:9]}"])
-        self.assertNotIn("blocked by parent", events[1]["detail"])
-        self.assertTrue(events[1]["detail"].endswith("(details hidden)"))
+                         [f"You chose Retry: Task {plugin_api.safe_id('t-transient', 'task')[5:9]}", "You chose Resume: Job 7f3a"])
+        self.assertNotIn("blocked by parent", events[0]["detail"])
+        self.assertTrue(events[0]["detail"].endswith("(details hidden)"))
 
 
 class FixStoreMigrationTest(unittest.TestCase):

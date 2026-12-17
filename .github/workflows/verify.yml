@@ -48,6 +48,10 @@ jobs:
           HERMES_SOURCE: ${{ github.workspace }}/.hermes-source
           PYTHONPATH: ${{ github.workspace }}/.hermes-source
         run: .hermes-source/.venv/bin/python -m unittest discover -s tests -p "test_*.py"
+      - name: Cron safety against real Hermes stores
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.hermes-source
+        run: .hermes-source/.venv/bin/python tests/hermes_cron_contract.py
       - name: Frontend parses
         run: node --check dashboard/dist/index.js
       - name: Whitespace check

@@ -17,6 +17,10 @@ def running_gateway(home: Path, *, served=()):
     if not python and not os.environ.get("HERMES_SOURCE") and importlib.util.find_spec("hermes_cli") is None:
         raise unittest.SkipTest("requires Hermes or OLYMPUS_TEST_HERMES_PYTHON")
 
+    if os.name == "nt":
+        # Check cleanup support before starting a Windows venv launcher.
+        import psutil
+
     # Isolate the CLI, host rendezvous and dispatcher from the operator.
     env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "SYSTEMDRIVE", "TEMP", "TMP", "LANG") if k in os.environ}
     (home / "bundled").mkdir()
@@ -58,7 +62,6 @@ def running_gateway(home: Path, *, served=()):
             if proc.poll() is None:
                 if os.name == "nt":
                     # Windows venv launchers start a second Python process.
-                    import psutil
                     for child in psutil.Process(proc.pid).children():
                         if "hermes_cli.main" in child.cmdline():
                             child.terminate()

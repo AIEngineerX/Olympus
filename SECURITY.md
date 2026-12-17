@@ -8,10 +8,15 @@ the public internet.
 
 - Olympus never writes Hermes files or databases; every Hermes store is opened
   with a read-only SQLite connection or read as a file.
-- Controls (pause, resume or run a cron job; answer, retry, reclaim, reassign
-  or assign a Kanban task) are executed by Hermes' own HTTP endpoints, called from the
-  browser through the Hermes plugin SDK with the dashboard session token. Each
-  one is confirmed by the operator first and recorded in Olympus' action log.
+- Olympus reads cron state and links to Hermes Cron. It never sends cron
+  mutations. Even if controls are enabled, `GET /resolve?kind=cron` refuses
+  old control requests and `POST /actions` rejects new cron log entries.
+- Hermes 1.0.6 treats the requested profile as a hint and can force a
+  paused job to run. Before restoring cron writes, require Hermes to check
+  exact ownership, job revision and allowed state atomically at execution.
+  A separate lookup leaves a gap. See [release checks](RELEASE.md).
+- Kanban actions use Hermes' own HTTP endpoints through the dashboard SDK.
+  The operator confirms each action and Olympus records its outcome.
 - `dashboard.olympus.controls: false` in `config.yaml` turns every control off.
   `GET /resolve`, which turns a hashed ref into the id Hermes needs, then
   refuses, and the controls fail closed if the config cannot be read.

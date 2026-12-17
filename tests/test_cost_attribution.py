@@ -105,8 +105,8 @@ class CostAttributionTest(unittest.TestCase):
 
         jobs = self._attribution()["cron"]["jobs"]
         self.assertEqual(len({row["job_ref"] for row in jobs}), 3)
-        owners = {row["tokens"]: (plugin_api.resolve("cron", row["job_ref"])["profile"], row["est_cost_usd"]) for row in jobs}
-        self.assertEqual(owners, {80000: ("default", 3.2), 20000: ("default", 0.8), 500: ("second", 7.0)})
+        owners = {row["tokens"]: (row["profile"], row["est_cost_usd"]) for row in jobs}
+        self.assertEqual(owners, {80000: ("default", 3.2), 20000: ("default", 0.8), 500: ("profile_1", 7.0)})
 
     def test_background_tasks_are_grouped_and_windowed(self):
         background = self._attribution()["background"]

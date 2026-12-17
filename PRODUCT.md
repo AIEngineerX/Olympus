@@ -55,9 +55,9 @@ what do I do about it?
   agent works, and whether your fixes worked.
 - Performance: run success, run time, tool failures and cost per agent, with
   every run open step by step.
-- Controls, each confirmed and logged and executed by Hermes' own endpoints:
-  pause, resume or run a cron job; answer, retry, reclaim or reassign a Kanban
-  task. `dashboard.olympus.controls: false` turns them off.
+- Confirmed, logged Kanban controls through Hermes. Answer, retry, reclaim,
+  reassign or assign a task. `dashboard.olympus.controls: false` turns them off.
+- Scheduled job monitoring and a link to Hermes Cron for changes.
 - Checks that are not about one agent: findings, backlog triage, skill hygiene,
   policy, where spend goes.
 - Opt-in alerts through a Hermes no-agent cron job.
