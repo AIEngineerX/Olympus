@@ -77,6 +77,57 @@ class PrivacyContractTest(unittest.TestCase):
         self.assertIn("cron:", payload[0]["id"])
         self.assertEqual(payload[0]["id"], payload[0]["job_id"])
 
+    def test_copied_jobs_remain_distinct_without_disclosing_control_targets(self):
+        for home in (self.home, self.home / "profiles" / "second"):
+            (home / "cron").mkdir(parents=True)
+            (home / "cron/jobs.json").write_text(json.dumps({"jobs": [
+                {"id": "same-id", "enabled": True, "last_status": "error"}
+            ]}))
+        for labels in (False, True):
+            (self.home / "config.yaml").write_text(
+                f"dashboard:\n  olympus:\n    expose_local_labels: {str(labels).lower()}\n"
+            )
+            queue = [item for item in plugin_api.overview()["needs_you"] if item["kind"] == "cron_failed"]
+            self.assertEqual(len({item["key"] for item in queue}), 2)
+            refs = set()
+            for agent in ("profile:default", "profile:second" if labels else "profile:profile_1"):
+                job = plugin_api.agent(agent)["cron"][0]
+                self.assertEqual(job["actions"], [])
+                self.assertNotIn("same-id", job["id"])
+                refs.add(job["id"])
+            self.assertEqual(len(refs), 2)
+            for ref in (*refs, "same-id"):
+                denied = plugin_api.resolve("cron", ref)
+                self.assertFalse(denied["allowed"])
+                self.assertNotIn("job_id", denied)
+                self.assertNotIn("profile", denied)
+
+    def test_paused_jobs_keep_failure_evidence_but_never_offer_writes(self):
+        (self.home / "cron").mkdir()
+        store = self.home / "cron/jobs.json"
+        job = {"id": "daily", "enabled": True, "last_status": "error"}
+        for marker in ({"enabled": False}, {"state": "paused"}, {"state": " paused "}, {"paused_at": "2026-12-17T00:00:00Z"}):
+            store.write_text(json.dumps({"jobs": [{**job, **marker}]}))
+            detail = plugin_api.agent("profile:default")
+            self.assertFalse(detail["cron"][0]["enabled"])
+            failed = next(i for i in detail["needs_you"] if i["kind"] == "cron_failed")
+            self.assertEqual(failed["link"], "/cron")
+            self.assertEqual(failed["actions"], [])
+            self.assertEqual(detail["cron"][0]["actions"], [])
+
+    def test_completed_job_keeps_failure_evidence_and_has_no_next_run(self):
+        (self.home / "cron").mkdir()
+        (self.home / "cron/jobs.json").write_text(json.dumps({"jobs": [{
+            "id": "done", "state": "completed", "last_status": "error", "next_run_at": "2025-01-01T00:00:00Z"
+        }]}))
+        detail = plugin_api.agent("profile:default")
+        row = detail["cron"][0]
+        self.assertTrue(row["completed"])
+        self.assertFalse(row["enabled"])
+        self.assertIsNone(row["next_run_at"])
+        self.assertEqual(row["actions"], [])
+        self.assertIn("cron_failed", [i["kind"] for i in detail["needs_you"]])
+
     def test_kanban_conn_reads_existing_board_db(self):
         db = self.home / "kanban.db"
         con = sqlite3.connect(db)

@@ -71,12 +71,18 @@ opens full screen with a Back button.
 
 ## Controls
 
-From the queue and the inspector you can pause, resume or run a cron job (or
-pause all of an agent's jobs), and answer, retry, reclaim, reassign or assign a
-Kanban task. Every control says exactly
-what it will do and waits for you to confirm. Hermes' own API does the work
-(`/api/cron/jobs/...` and the Kanban plugin's task routes), and Olympus records
-each action in its log.
+**Cron is read-only in Olympus.** The queue and inspector still show each
+profile's jobs, failures, schedules and run history. Choose **Open Cron** and
+check the profile and job in Hermes before making changes. Completed jobs
+are distinct from paused jobs. Close old dashboard tabs before upgrading.
+
+Hermes 1.0.6 can select a different profile if a job disappears and can
+force a paused job to run. Olympus therefore does not send cron changes,
+including bulk pauses, even when other controls are enabled.
+
+You can still answer, retry, reclaim, reassign or assign a Kanban task.
+Olympus asks for confirmation, uses the Hermes Kanban API and records
+the result in its action log.
 
 To turn every control off:
 

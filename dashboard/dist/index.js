@@ -285,7 +285,7 @@
     const query = "kind=" + encodeURIComponent(kind) + "&ref=" + encodeURIComponent(ref) + (board ? "&board=" + encodeURIComponent(board) : "");
     const found = await SDK.fetchJSON(API + "/resolve?" + query);
     if (!found.allowed) throw new Error(found.reason || "Controls are off.");
-    if (!found.found) throw new Error("Hermes no longer has this item. It may have changed since the last refresh.");
+    if (!found.found) throw new Error("This item changed or is no longer available. Refresh and check its status before trying again.");
     return found;
   }
 
@@ -296,16 +296,7 @@
       if (!result.tracked) throw new Error("This finding already cleared.");
       return result;
     }
-    if (target.kind === "cron") {
-      const verb = { pause: "pause", resume: "resume", run_now: "trigger" }[action.id];
-      let result = null;
-      // "Pause all scheduled" carries several jobs; each is its own call.
-      for (const ref of target.refs || [target.ref]) {
-        const job = await resolveTarget("cron", ref);
-        result = await SDK.fetchJSON("/api/cron/jobs/" + encodeURIComponent(job.job_id) + "/" + verb + "?profile=" + encodeURIComponent(job.profile), { method: "POST" });
-      }
-      return result;
-    }
+    if (target.kind !== "task") throw new Error("This control is no longer available. Refresh Olympus.");
     const task = await resolveTarget("task", target.ref, target.board);
     const url = KANBAN_API + "/tasks/" + encodeURIComponent(task.task_id);
     const board = "?board=" + encodeURIComponent(task.board);
@@ -337,9 +328,6 @@
     reclaim: "Worker stopped; back to ready",
     reassign: "Reassigned",
     assign: "Assigned",
-    pause: "Paused",
-    resume: "Resumed",
-    run_now: "Started",
     fix: "Tracking your fix"
   };
 
@@ -533,9 +521,14 @@
   // Needs you: one queue across everything Olympus checks.
   // ---------------------------------------------------------------------
 
+  // Also ignore stale action lists from a dashboard loaded during upgrade.
+  function queueActions(item) {
+    return asList(item.actions).filter((action) => action.target.kind !== "cron");
+  }
+
   // `own`: listed inside that agent's inspector, so the agent is not repeated.
   function QueueItem({ item, ctx, compact, own }) {
-    const actions = asList(item.actions);
+    const actions = queueActions(item);
     const shown = compact ? actions.slice(0, 1) : actions;
     const subject = item.title;
     const since = item.since ? elapsed(item.since, ctx.now) : null;
@@ -614,8 +607,8 @@
   }
 
   function rowAction(agent, queue) {
-    const item = asList(queue).find((entry) => entry.agent && entry.agent.id === agent.id && asList(entry.actions).length);
-    return item ? { item, action: item.actions[0] } : null;
+    const item = asList(queue).find((entry) => entry.agent && entry.agent.id === agent.id && queueActions(entry).length);
+    return item ? { item, action: queueActions(item)[0] } : null;
   }
 
   function Roster({ agents, queue, selected, ctx, sort, onSort }) {
@@ -680,6 +673,7 @@
             el("td", { "data-label": "Issues", className: agent.issues ? null : "olympus-cell-quiet" }, agent.issues ? el("span", { className: "olympus-issues" }, plural(agent.issues, "issue")) : el("span", { className: "olympus-muted" }, "None")),
             el("td", { className: "olympus-cell-action" },
               next ? el(ActionButton, {
+                key: JSON.stringify([next.item.key, next.action.id, next.action.target.ref]),
                 action: next.action,
                 subject: next.item.title,
                 agentId: agent.id,
@@ -746,20 +740,19 @@
     );
   }
 
-  function CronRow({ job, ctx, agentId, now }) {
+  function CronRow({ job, now }) {
+    const completed = job.completed || job.state === "completed";
+    const next = job.next_run_at ? "next " + until(job.next_run_at, now) : "scheduled";
     return el("li", { className: "olympus-work-row" },
       el("div", null,
         el("strong", null, job.label),
         el("small", null, [
           job.schedule,
-          job.enabled ? (job.next_run_at ? "next " + until(job.next_run_at, now) : null) : "paused",
+          completed ? "completed" : job.enabled ? next : job.schedule_error ? "schedule error" : "paused",
           job.last_run_at ? "last ran " + ago(job.last_run_at, now) : "never ran",
           job.no_agent ? "no model" : null
         ].filter(Boolean).join(" · ")),
         job.state === "error" ? el("small", { className: "olympus-error-text" }, job.last_error || "Last run failed") : null
-      ),
-      el("div", { className: "olympus-work-actions" },
-        asList(job.actions).map((action) => el(ActionButton, { key: action.id, action, subject: job.label, agentId, agents: ctx.agents, controls: ctx.controls, onDone: ctx.onActionDone }))
       )
     );
   }
@@ -830,28 +823,6 @@
 
   const VERDICT_TEXT = { cleared: "Cleared", improved: "Improved", unchanged: "Unchanged", worse: "Worse", "still present": "Still present" };
 
-  function PauseAll({ detail, ctx }) {
-    const jobs = asList(detail.cron).filter((job) => job.enabled);
-    if (!jobs.length || !ctx.controls) return null;
-    const agent = detail.agent;
-    const pauses = jobs.map((job) => job.actions.find((action) => action.id === "pause")).filter(Boolean);
-    const refs = pauses.map((action) => action.target.ref);
-    const combined = {
-      id: "pause",
-      label: "Pause all scheduled",
-      target: { kind: "cron", ref: refs.join(","), refs },
-      effect: "Pause " + plural(pauses.length, "scheduled job") + " for " + agent.label + " until you resume " + (pauses.length === 1 ? "it." : "them.")
-    };
-    return el(ActionButton, {
-      action: combined,
-      subject: plural(pauses.length, "scheduled job"),
-      agentId: agent.id,
-      agents: ctx.agents,
-      controls: ctx.controls,
-      onDone: ctx.onActionDone
-    });
-  }
-
   // The head every side panel shares: a back control for the narrow layout,
   // the avatar, the title with its lines of detail, and the controls with
   // the close button last.
@@ -897,7 +868,6 @@
           )
         ],
         controls: [
-          detail ? el(PauseAll, { key: "pause", detail, ctx }) : null,
           agent.current && agent.current.kind === "session" && agent.current.ref ? el(SessionLink, { key: "current", target: { kind: "session", ref: agent.current.ref, label: "current" } }) : null,
           el("a", { key: "open", className: "olympus-link", href: routeLink("/profiles") }, "Open in Hermes")
         ]
@@ -911,7 +881,11 @@
       detail ? el(InspectorSection, { title: "Now" }, el(Timeline, { events: detail.timeline, now: ctx.now })) : null,
       detail ? el(WorkingSection, { working: detail.working, usage, ctx }) : null,
       detail && asList(detail.cron).length ? el(InspectorSection, { title: "Scheduled", count: detail.cron.length },
-        el("ul", { className: "olympus-work" }, detail.cron.map((job) => el(CronRow, { key: job.id, job, ctx, agentId: agent.id, now: ctx.now })))
+        el("p", { className: "olympus-note" },
+          el("a", { className: "olympus-link", href: routeLink("/cron") }, "Open Cron"),
+          " in Hermes to manage jobs. Check the profile and job before making changes."
+        ),
+        el("ul", { className: "olympus-work" }, detail.cron.map((job) => el(CronRow, { key: job.id, job, now: ctx.now })))
       ) : null,
       detail && (asList(detail.kanban.running).length || detail.kanban.open) ? el(InspectorSection, { title: "Kanban" },
         asList(detail.kanban.running).length ? el("ul", { className: "olympus-work" }, detail.kanban.running.map((task) => el(RunningTask, { key: task.board + ":" + task.id, task, ctx, agentId: agent.id, now: ctx.now }))) : null,
@@ -1794,13 +1768,14 @@
     const data = attribution || {};
     const jobs = asList(data.cron && data.cron.jobs);
     const tasks = asList(data.background && data.background.tasks);
-    if (!Number(data.window_cost_usd || 0) && !jobs.length && !tasks.length) return null;
+    const hasSpend = Number(data.window_cost_usd) > 0 || jobs.length || tasks.length;
     return el(CheckSection, {
       id: "olympus-check-spend",
       title: "Where spend goes",
       link: "/analytics",
-      lead: formatMoney(data.window_cost_usd) + " across sessions in the last " + (data.window_days || 7) + " days: " +
+      lead: hasSpend ? formatMoney(data.window_cost_usd) + " across sessions in the last " + (data.window_days || 7) + " days. " +
         formatMoney(data.cron && data.cron.total_cost_usd) + " scheduled, " + formatMoney(data.background && data.background.total_cost_usd) + " in background tasks."
+        : "No session costs or job usage recorded in the last " + (data.window_days || 7) + " days. Unpriced runs can still use tokens."
     },
       jobs.length ? el("table", { className: "olympus-table" },
         el("caption", { className: "olympus-sr-only" }, "Scheduled jobs by estimated cost"),

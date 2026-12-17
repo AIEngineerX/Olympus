@@ -7,27 +7,63 @@ on:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    # Playwright 1.60 has a Chromium dependency list for 24.04, not 26.04.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            hermes: .hermes-source/.venv/bin/python
+          - os: macos-15
+            hermes: .hermes-source/.venv/bin/python
+          - os: windows-2025
+            hermes: .hermes-source/.venv/Scripts/python.exe
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: NousResearch/hermes-agent
+          ref: bfc3c81caa2837c53baa6930c3c9a458b1c0acc0 # v1.0.6
+          path: .hermes-source
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.x"
+          python-version: "3.14"
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
       - name: Install Python test dependencies
         # Inside Hermes the plugin reads config.yaml through Hermes' own loader;
         # the standalone tests read it with PyYAML.
-        run: python -m pip install pyyaml
+        run: |
+          python -m pip install pyyaml uv==0.12.10 "psutil; sys_platform == 'win32'"
+          uv sync --project .hermes-source --frozen --no-dev --extra web --python 3.14
       - name: Install visual test dependencies
         run: npm ci
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
       - name: Backend compiles
         run: python -m py_compile dashboard/plugin_api.py
-      - name: Backend unit tests
-        run: python -m unittest discover -s tests -p "test_*.py"
+      - name: Standalone backend with live gateway tests
+        env:
+          OLYMPUS_TEST_HERMES_PYTHON: ${{ github.workspace }}/${{ matrix.hermes }}
+          HERMES_SOURCE: ${{ github.workspace }}/.hermes-source
+        run: python -m unittest discover -v -s tests -p "test_*.py"
+      - name: Backend inside Hermes
+        env:
+          HERMES_HOME: ${{ runner.temp }}/olympus-tests
+          HERMES_SOURCE: ${{ github.workspace }}/.hermes-source
+          PYTHONPATH: ${{ github.workspace }}/.hermes-source
+        run: ./${{ matrix.hermes }} -m unittest discover -v -s tests -p "test_*.py"
+      - name: Cron safety against real Hermes stores
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.hermes-source
+        run: ./${{ matrix.hermes }} tests/hermes_cron_contract.py
       - name: Frontend parses
         run: node --check dashboard/dist/index.js
       - name: Whitespace check
@@ -37,7 +73,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: visual-smoke-artifacts
+          name: visual-smoke-artifacts-${{ matrix.os }}
           path: |
             test-results/
             playwright-report/

@@ -1,15 +1,15 @@
 import json
 import os
 import sqlite3
-import subprocess
-import sys
 import tempfile
 import time
 import unittest
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 
 from dashboard import plugin_api
+from gateway_runtime import running_gateway
 
 
 def iso(ts):
@@ -25,13 +25,16 @@ MESSAGES_SQL = "CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, 
 MODEL_CONFIG = b"model:\n  default: test-model\n  provider: test-provider\n"
 
 
-class AgentsTest(unittest.TestCase):
+class AgentsHome(unittest.TestCase):
     """A six-agent Hermes home: one agent in each roster status."""
+
+    live_gateway = False
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name)
         self.saved = {key: os.environ.get(key) for key in ("HERMES_HOME", "HERMES_KANBAN_HOME")}
+        self.addCleanup(self.cleanup_home)
         os.environ["HERMES_HOME"] = str(self.home)
         os.environ["HERMES_KANBAN_HOME"] = str(self.home)
         self.now = now = time.time()
@@ -39,12 +42,19 @@ class AgentsTest(unittest.TestCase):
             (self.home / "profiles" / name).mkdir(parents=True)
             (self.home / "profiles" / name / "config.yaml").write_bytes(MODEL_CONFIG)
         self.configure()
+        if self.live_gateway:
+            stack = ExitStack()
+            self.addCleanup(stack.close)
+            stack.enter_context(running_gateway(self.home, served=("coder", "qa", "quiet", "writer")))
 
         # default: working in a live session with a live subagent.
         con = sqlite3.connect(self.home / "state.db")
-        con.execute(SESSIONS_SQL)
-        con.execute(MESSAGES_SQL)
-        con.executemany("INSERT INTO sessions VALUES (?, ?, ?, ?, NULL, NULL, ?, 6, 4, 1000, 200, 3000, 0, 0.4, ?)", [
+        if not self.live_gateway:
+            con.execute(SESSIONS_SQL)
+            con.execute(MESSAGES_SQL)
+        con.executemany("INSERT INTO sessions (id, source, title, started_at, last_activity_at, message_count, "
+                        "tool_call_count, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, "
+                        "actual_cost_usd, parent_session_id) VALUES (?, ?, ?, ?, ?, 6, 4, 1000, 200, 3000, 0, 0.4, ?)", [
             ("live-main", "cli", "Refactor the billing module", now - 300, now - 30, None),
             ("live-sub", "subagent", "Read the billing tests", now - 120, now - 20, "live-main"),
         ])
@@ -62,7 +72,7 @@ class AgentsTest(unittest.TestCase):
         con.commit()
         con.close()
 
-        cron = lambda home, jobs: (home / "cron").mkdir() or (home / "cron" / "jobs.json").write_bytes(json.dumps({"jobs": jobs}).encode("utf-8"))
+        cron = lambda home, jobs: (home / "cron").mkdir(exist_ok=True) or (home / "cron" / "jobs.json").write_bytes(json.dumps({"jobs": jobs}).encode("utf-8"))
         # ops: its gateway is down while a job is scheduled on it.
         cron(self.home / "profiles" / "ops", [{"id": "job-ops-1", "name": "Nightly digest", "enabled": True,
                                                "schedule": {"display": "every day 02:00"}, "next_run_at": iso(now + 3600)}])
@@ -104,15 +114,7 @@ class AgentsTest(unittest.TestCase):
         con.commit()
         con.close()
 
-        # A real gateway process for default that also serves every profile
-        # except ops, the way Hermes' multiplexer records it.
-        self.gateway = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", "gateway"])
-        (self.home / "gateway.pid").write_bytes(json.dumps({"pid": self.gateway.pid, "kind": "hermes-gateway"}).encode("utf-8"))
-        (self.home / "gateway_state.json").write_bytes(json.dumps({"served_profiles": ["coder", "qa", "quiet", "writer"]}).encode("utf-8"))
-
-    def tearDown(self):
-        self.gateway.kill()
-        self.gateway.wait()
+    def cleanup_home(self):
         for key, value in self.saved.items():
             if value is None:
                 os.environ.pop(key, None)
@@ -131,6 +133,10 @@ class AgentsTest(unittest.TestCase):
         self.configure(expose_local_labels=True)
         plugin_api.refresh_expose_local_labels()
         return plugin_api.scan_hermes()
+
+
+class GatewayAgentsTest(AgentsHome):
+    live_gateway = True
 
     def test_each_agent_states_what_it_is_doing_in_one_word(self):
         scan = self.labelled_scan()
@@ -185,9 +191,9 @@ class AgentsTest(unittest.TestCase):
         self.assertEqual(answer["since"], iso(int(self.now) - 7200))  # when it blocked, not when it was created
         self.assertEqual([a["id"] for a in stalled["actions"]], ["reclaim", "reassign"])
         self.assertIn("heartbeat stale", stalled["detail"])
-        self.assertEqual([a["id"] for a in cron_failed["actions"]], ["run_now", "pause"])
+        self.assertEqual(cron_failed["actions"], [])
         self.assertEqual(cron_failed["detail"], "provider timeout")
-        self.assertEqual(cron_failed["actions"][1]["effect"], "Pause Weekly post for Writer. It will not run until you resume it.")
+        self.assertEqual(cron_failed["link"], "/cron")
         self.assertEqual(offline["actions"], [])
         self.assertIn("1 scheduled job waits on it. Start it with: hermes -p ops gateway start", offline["detail"])
         self.assertEqual([a["id"] for a in orphan["actions"]], ["assign"])
@@ -197,6 +203,8 @@ class AgentsTest(unittest.TestCase):
         self.assertIn("Clarify blocked work before tuning autonomy upward",
                       [item["title"] for item in scan["tuning"]["agent_hq"]["recommendations"]])
 
+
+class AgentsTest(AgentsHome):
     def test_labels_and_raw_ids_stay_private_by_default(self):
         scan = plugin_api.scan_hermes()
         payload = plugin_api.overview_payload(scan)
@@ -248,7 +256,7 @@ class AgentsTest(unittest.TestCase):
         self.assertEqual(coder_texts[:3], ["Blocked: Pick a database", "Worker crashed: Pick a database", "Claimed: Pick a database"])
 
         writer = plugin_api.agent("profile:writer")
-        self.assertEqual([a["id"] for a in writer["cron"][0]["actions"]], ["run_now", "pause"])
+        self.assertEqual(writer["cron"][0]["actions"], [])
         self.assertIn({"at": iso(self.now - 900), "kind": "cron", "text": "Ran Weekly post", "detail": "provider timeout", "state": "error"},
                       writer["timeline"])
         self.assertEqual(plugin_api.agent("profile:nobody"), {"found": False})
@@ -294,7 +302,8 @@ class AgentsTest(unittest.TestCase):
         failed = [item for item in scan["needs_you"] if item["kind"] == "cron_failed" and item["agent"]["label"] == "Quiet"]
         self.assertEqual([item["title"] for item in failed], ["Status digest ran, but every tool call failed"])
         self.assertEqual(failed[0]["detail"], "Hermes recorded the run as OK, but its only tool call failed. read_file: File not found: [redacted-path]")
-        self.assertEqual([a["id"] for a in failed[0]["actions"]], ["run_now", "pause"])
+        self.assertEqual(failed[0]["actions"], [])
+        self.assertEqual(failed[0]["link_label"], "Open Cron")
         rows = {row["label"]: row for row in scan["agents"]["agents"]}
         self.assertEqual(rows["Quiet"]["status_label"], "Failed")
         # The run counts against the week as well; Morning brief's old failure is history.
@@ -335,29 +344,35 @@ class AgentsTest(unittest.TestCase):
     def test_refs_resolve_to_raw_ids_only_at_click_time(self):
         scan = plugin_api.scan_hermes()
         queue = {item["kind"]: item for item in scan["needs_you"]}
-        cron_ref = queue["cron_failed"]["actions"][0]["target"]["ref"]
         task_target = queue["answer"]["actions"][0]["target"]
         writer_id = queue["cron_failed"]["agent"]["id"]
 
-        self.assertEqual(plugin_api.resolve("cron", cron_ref), {"allowed": True, "found": True, "job_id": "job-w-1", "profile": "writer"})
         self.assertEqual(plugin_api.resolve("task", task_target["ref"], task_target["board"]),
                          {"allowed": True, "found": True, "task_id": "t-answer", "board": "default"})
         self.assertEqual(plugin_api.resolve("profile", writer_id), {"allowed": True, "found": True, "profile": "writer"})
         self.assertEqual(plugin_api.resolve("task", "task:0000000000"), {"allowed": True, "found": False})
 
         self.configure(controls=False)
-        refused = plugin_api.resolve("cron", cron_ref)
+        refused = plugin_api.resolve("task", task_target["ref"], task_target["board"])
         self.assertFalse(refused["allowed"])
-        self.assertNotIn("job_id", refused)
+        self.assertNotIn("task_id", refused)
         self.assertFalse(plugin_api.overview_payload(plugin_api.scan_hermes())["controls"])
 
     def test_confirmed_actions_are_logged_and_shown_on_the_agent(self):
         self.configure(expose_local_labels=True)
 
-        self.assertEqual(plugin_api.log_action("pause", "cron", "job-w-1", "Weekly post", True, agent="profile:writer"), {"recorded": True})
-        self.assertEqual(plugin_api.log_action("delete", "cron", "job-w-1", "Weekly post", True), {"recorded": False, "reason": "not an Olympus control"})
-        plugin_api.log_action("retry", "task", "t-transient", "Fetch the feed", False, agent="profile:default", detail="409: blocked by parent")
-        plugin_api.log_action("resume", "cron", "cron:7f3a9c21e0", "Nightly digest", True, agent="profile:default")
+        self.assertFalse(plugin_api.log_action("pause", "cron", "job-w-1", "Weekly post", True)["recorded"])
+        self.assertFalse(plugin_api.log_action("pause", "task", "t-answer", "Pick a database", True)["recorded"])
+        # Preserve the history written by older releases across the upgrade.
+        con = plugin_api.history_db()
+        plugin_api.record_action(con, {"action": "pause", "target_kind": "cron", "target_ref": "job-w-1",
+                                       "label": "Weekly post", "ok": True, "agent": "profile:writer"})
+        plugin_api.record_action(con, {"action": "resume", "target_kind": "cron", "target_ref": "cron:7f3a9c21e0:paused",
+                                       "label": "Nightly digest", "ok": True, "agent": "profile:default"})
+        con.close()
+        result = plugin_api.log_action("retry", "task", "t-transient", "Fetch the feed", False,
+                                       agent="profile:default", detail="409: blocked by parent")
+        self.assertTrue(result["recorded"])
 
         writer = plugin_api.agent("profile:writer")
         default = plugin_api.agent("profile:default")
@@ -371,9 +386,9 @@ class AgentsTest(unittest.TestCase):
         self.configure(expose_local_labels=False)
         events = [event for event in plugin_api.agent("profile:default")["timeline"] if event["kind"] == "action"]
         self.assertEqual([event["text"] for event in events],
-                         ["You chose Resume: Job 7f3a", f"You chose Retry: Task {plugin_api.safe_id('t-transient', 'task')[5:9]}"])
-        self.assertNotIn("blocked by parent", events[1]["detail"])
-        self.assertTrue(events[1]["detail"].endswith("(details hidden)"))
+                         [f"You chose Retry: Task {plugin_api.safe_id('t-transient', 'task')[5:9]}", "You chose Resume: Job 7f3a"])
+        self.assertNotIn("blocked by parent", events[0]["detail"])
+        self.assertTrue(events[0]["detail"].endswith("(details hidden)"))
 
 
 class FixStoreMigrationTest(unittest.TestCase):

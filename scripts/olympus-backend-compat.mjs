@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   backendCompatibilityStatus,
+  smokeToken,
   defaultHermesHome,
   findOlympusPlugin,
   manifestDeclaresApi,
@@ -56,7 +57,7 @@ function readlinkTarget(filePath) {
 async function sessionToken() {
   const page = await requestText(baseUrl);
   const match = page.body.match(/window\.__HERMES_SESSION_TOKEN__="([^"]+)"/);
-  return { token: match ? match[1] : "", pageStatus: page.statusCode };
+  return { token: smokeToken(baseUrl) || match?.[1] || "", pageStatus: page.statusCode };
 }
 
 async function main() {
@@ -83,7 +84,7 @@ async function main() {
     routeStatus,
   });
   const result = {
-    ok: pageStatus >= 200 && pageStatus < 400 && Boolean(discovered) && Boolean(compatibility.likelyReason),
+    ok: pageStatus >= 200 && pageStatus < 400 && Boolean(discovered) && backendMounted,
     backendMounted,
     likelyReason: compatibility.likelyReason,
     baseUrl,

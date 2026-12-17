@@ -6,6 +6,18 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### 2.1.2 release candidate 3
+
+- **Safety change.** Manage jobs in Hermes Cron. Olympus no longer offers
+  Pause, Resume, Run now or Pause all. Older tabs cannot resolve cron
+  actions against the upgraded backend. Close open tabs before upgrading.
+- Job status distinguishes completed jobs from paused jobs and preserves
+  failures on the last run. Historical actions remain visible.
+- Monitoring and cost attribution distinguish copied job IDs across profiles.
+  Existing cron alerts may repeat once after upgrade.
+- Gateway checks use a real Hermes process. Authenticated dashboard checks
+  now fail on rejected API requests.
+
 ## [2.1.1] - 2026-11-01
 
 ### Fixed

@@ -294,23 +294,47 @@ test.describe("Olympus behaviour", () => {
   });
 
   test("Escape closes an open popover before the inspector", async ({ page }) => {
-    await openPage(page, { state: "noisy", agent: "profile:writer" });
-    await page.locator(".olympus-inspector .olympus-work-row").getByRole("button", { name: "Run now" }).click();
+    await openPage(page, { state: "noisy", agent: "profile:reviewer" });
+    await page.locator(".olympus-inspector .olympus-queue-item").getByRole("button", { name: "Reassign" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.locator(".olympus-inspector")).toBeVisible();
   });
 
-  test("pausing an agent's schedule pauses each of its enabled jobs", async ({ page }) => {
-    await openPage(page, { state: "noisy", agent: "profile:researcher" });
-    await page.getByRole("button", { name: "Pause all scheduled" }).click();
-    const popover = page.getByRole("dialog");
-    await expect(popover).toContainText("Pause 1 scheduled job for Researcher until you resume it.");
-    await popover.getByRole("button", { name: "Confirm" }).click();
-    await expect(page.locator(".olympus-notice")).toContainText("Paused");
-    const sent = await writes(page);
-    expect(sent.filter((call) => call.path.startsWith("/api/cron/")).map((call) => call.path)).toEqual(["/api/cron/jobs/job-digest/pause"]);
+  test("older payloads cannot offer cron writes on the roster or after polling", async ({ page }) => {
+    await page.clock.install();
+    await openPage(page, { state: "noisy", agent: "profile:writer" });
+    const row = page.locator('tr[data-agent="profile:writer"]');
+    const inspector = page.locator(".olympus-inspector");
+    await expect(inspector.getByRole("link", { name: "Open Cron" }).first()).toBeVisible();
+    for (let poll = 0; poll < 2; poll++) {
+      await expect(row.getByRole("button")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /^(Run now|Resume|Pause|Pause all scheduled)$/ })).toHaveCount(0);
+      if (!poll) await page.clock.runFor(10500);
+    }
+    expect(await writes(page)).toEqual([]);
+  });
+
+  test("scheduled and paused jobs are readable with one link to Hermes Cron", async ({ page }) => {
+    await openPage(page, { state: "noisy", agent: "profile:researcher", base: "/hermes/" });
+    const section = page.locator(".olympus-inspector-section").filter({ hasText: "Competitor price watch" });
+    await expect(section.locator(".olympus-work-row")).toHaveCount(2);
+    await expect(section).toContainText("paused");
+    await expect(section.getByRole("link", { name: "Open Cron" })).toHaveAttribute("href", "/hermes/cron");
+    await expect(section.getByRole("button")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Pause all scheduled" })).toHaveCount(0);
+    await expect(page.locator(".olympus-inspector").getByRole("button", { name: "Answer" })).toBeVisible();
+    expect(await writes(page)).toEqual([]);
+  });
+
+  test("the cron handoff works at phone width without showing write controls", async ({ page }) => {
+    await openPage(page, { state: "noisy", agent: "profile:researcher" }, { width: 390, height: 844 });
+    const link = page.locator(".olympus-inspector .olympus-note").getByRole("link", { name: "Open Cron" });
+    await link.scrollIntoViewIfNeeded();
+    await expect(link).toBeInViewport();
+    await expect(page.getByRole("button", { name: /^(Run now|Resume|Pause|Pause all scheduled)$/ })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 
   test("with controls off, nothing can act and items link to their Hermes page", async ({ page }) => {

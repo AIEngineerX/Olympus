@@ -3,6 +3,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+// Modern Hermes no longer embeds credentials in the page. An isolated test
+// server may provision its own token for these checks on loopback only.
+export function smokeToken(url) {
+  const token = process.env.OLYMPUS_SMOKE_TOKEN;
+  if (token && !["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname)) {
+    throw new Error("OLYMPUS_SMOKE_TOKEN requires a loopback dashboard.");
+  }
+  return token;
+}
+
 // Hermes' own rule (hermes_constants._platform_default_hermes_home):
 // HERMES_HOME, else %LOCALAPPDATA%\hermes on Windows and ~/.hermes elsewhere.
 export function defaultHermesHome() {
@@ -90,6 +100,10 @@ export function backendCompatibilityStatus({
   }
 
   const statuses = Object.values(routeStatus || {}).filter((value) => typeof value === "number");
+  if (statuses.includes(401) || statuses.includes(403)) {
+    const reason = "Hermes requires authentication. Provide OLYMPUS_SMOKE_TOKEN for the local test server.";
+    return { liveStaticUserPluginMode: false, hermesBlocksNonBundledBackendApis: false, likelyReason: reason, hint: reason };
+  }
   const backendRouteStatuses = [routeStatus && routeStatus.health, routeStatus && routeStatus.overview, routeStatus && routeStatus.tuning]
     .filter((value) => typeof value === "number");
   const backendRoutesAre404 = backendRouteStatuses.length > 0 && backendRouteStatuses.every((status) => status === 404);

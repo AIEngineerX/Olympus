@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   backendCompatibilityStatus,
+  smokeToken,
   commandExists,
   defaultHermesHome,
   ensureDashboardLink,
@@ -112,6 +113,8 @@ function requestTextWithHeaders(url, headers = {}, timeoutMs = 3000) {
 }
 
 async function fetchSessionToken(url) {
+  const token = smokeToken(url);
+  if (token) return token;
   const response = await requestText(url);
   const match = response.body.match(/window\.__HERMES_SESSION_TOKEN__="([^"]+)"/);
   return match ? match[1] : "";
@@ -153,22 +156,20 @@ async function backendCompatibilityHint(sessionToken, routeStatus) {
 }
 
 async function startHermesIfNeeded() {
+  if (process.env.OLYMPUS_SMOKE_URL || smokeToken(baseUrl)) return null;
   if (await isHermesDashboard(baseUrl)) return null;
   if (!commandExists("hermes")) {
     throw new Error("hermes command is not installed; start Hermes yourself or install Hermes before running live smoke.");
   }
   ensureDashboardLink(dashboardSourceDir, dashboardTargetDir);
   const child = spawn("hermes", ["dashboard", "--no-open", "--skip-build"], {
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: "ignore",
     env: process.env,
   });
-  let output = "";
-  child.stdout.on("data", (chunk) => { output += String(chunk); });
-  child.stderr.on("data", (chunk) => { output += String(chunk); });
   const ready = await waitForServer(baseUrl);
   if (!ready) {
     child.kill("SIGTERM");
-    throw new Error(`Hermes dashboard did not become ready on ${baseUrl}.\n${output.slice(-2000)}`);
+    throw new Error("Hermes dashboard did not become ready on the configured URL.");
   }
   return child;
 }
@@ -234,7 +235,23 @@ async function inspectViewport(browser, viewport, sessionToken) {
   const consoleErrors = [];
   const failedResponses = [];
   const ignoredFailedResponses = [];
-  if (sessionToken) {
+  if (smokeToken(baseUrl)) {
+    // Playwright includes request headers and navigation URLs in exceptions.
+    let stage = "requesting a window ticket";
+    try {
+      const response = await context.request.post(new URL("/api/webapp/window-ticket", baseUrl).href, {
+        headers: { "X-Hermes-Session-Token": sessionToken }, maxRedirects: 0,
+      });
+      stage = "reading the ticket response (HTTP " + response.status() + ")";
+      const { ticket } = response.ok() ? await response.json() : {};
+      if (!ticket) throw new Error("Missing ticket");
+      stage = "opening the dashboard";
+      await page.goto(dashboardUrl.origin + "/webapp/launch#ticket=" + encodeURIComponent(ticket));
+      await page.waitForURL(dashboardUrl.origin + "/");
+    } catch {
+      throw new Error("Hermes browser sign-in failed while " + stage + ".");
+    }
+  } else if (sessionToken) {
     await page.route((url) => (
       url.origin === dashboardUrl.origin && url.pathname.startsWith("/api/plugins/olympus")
     ), (route) => {
@@ -271,14 +288,15 @@ async function inspectViewport(browser, viewport, sessionToken) {
   return { viewport: viewport.name, consoleErrors: relevantConsoleErrors, failedResponses, ignoredFailedResponses, initial, views };
 }
 
-async function main() {
-  const server = await startHermesIfNeeded();
+async function checkDashboard() {
   const sessionToken = await fetchSessionToken(baseUrl);
   const healthUrl = new URL("/api/plugins/olympus/health", dashboardUrl).toString();
   const health = await requestTextWithHeaders(healthUrl, sessionToken ? { "X-Hermes-Session-Token": sessionToken } : {}, 5000);
-  if (health.statusCode === 404) {
-    const hint = await backendCompatibilityHint(sessionToken, { health: health.statusCode });
-    if (hint) throw new Error(`${healthUrl} returned 404. ${hint}`);
+  if (health.statusCode === 401 || health.statusCode === 403) throw new Error("Hermes requires sign-in. Set OLYMPUS_SMOKE_TOKEN for the local test server.");
+  if (health.statusCode < 200 || health.statusCode >= 300) {
+    const hint = health.statusCode === 404 ? await backendCompatibilityHint(sessionToken, { health: 404 }) : "";
+    const reason = health.statusCode ? "HTTP " + health.statusCode : "no response";
+    throw new Error("Olympus health check failed (" + reason + ")." + (hint ? " " + hint : ""));
   }
   const browser = await chromium.launch();
   try {
@@ -314,6 +332,14 @@ async function main() {
     if (failures.length) process.exitCode = 1;
   } finally {
     await browser.close();
+  }
+}
+
+async function main() {
+  const server = await startHermesIfNeeded();
+  try {
+    await checkDashboard();
+  } finally {
     if (server) server.kill("SIGTERM");
   }
 }

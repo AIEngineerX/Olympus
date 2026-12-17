@@ -1,0 +1,89 @@
+"""Exercise the installed Hermes cron store and Olympus in a fresh interpreter."""
+
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+class HermesCronContract(unittest.TestCase):
+    def test_live_job_lifecycle_is_read_only_in_olympus(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # Hermes binds its store at import time. Run this file on its own.
+            home = Path(tmp)
+            os.environ.update(HERMES_HOME=tmp, HERMES_KANBAN_HOME=tmp, HERMES_DISABLE_LAZY_INSTALLS="1")
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+            from cron import jobs
+            from dashboard import plugin_api
+
+            (home / "config.yaml").write_text("dashboard:\n  olympus:\n    controls: true\n")
+            (home / "scripts").mkdir(exist_ok=True)
+            for script in ("first.py", "updated.py"):
+                (home / "scripts" / script).write_text(f"print({script!r})\n")
+
+            def create(name, repeat=None):
+                return jobs.create_job(prompt=None, schedule="every 12h", name=name, repeat=repeat,
+                                       script="first.py", no_agent=True, deliver="local")["id"]
+
+            def inspect(ref="profile:default"):
+                detail = plugin_api.agent(ref)
+                self.assertTrue(detail["controls"])
+                return {row["id"]: row for row in detail["cron"]}
+
+            def denied(ref):
+                for stale in (ref, ref + ":paused"):
+                    response = plugin_api.resolve("cron", stale)
+                    self.assertFalse(response["allowed"])
+                    self.assertNotIn("job_id", response)
+                    self.assertNotIn("profile", response)
+
+            job_id = create("original")
+            other = home / "profiles" / "second"
+            other.mkdir(parents=True)
+            (other / "config.yaml").touch()
+            shutil.copytree(home / "cron", other / "cron")
+            first, = inspect()
+            copied, = inspect("profile:profile_1")
+            self.assertNotEqual(first, copied)
+            with self.subTest("deleted copy never falls back to the other profile"):
+                denied(copied)
+                (other / "cron/jobs.json").unlink()
+                denied(copied)
+                self.assertTrue(jobs.get_job(job_id)["enabled"])
+
+            jobs.pause_job(job_id)
+            with self.subTest("a stale trigger cannot force a paused job"):
+                self.assertEqual(inspect()[first]["state"], "paused")
+                denied(first)
+                self.assertFalse(jobs.get_job(job_id)["enabled"])
+
+            jobs.resume_job(job_id)
+            jobs.update_job(job_id, {"script": "updated.py"})
+            with self.subTest("a changed script cannot inherit a confirmation"):
+                self.assertEqual(jobs.get_job(job_id)["script"], "updated.py")
+                denied(first)
+
+            last = create("one run", repeat=1)
+            with self.subTest("no bulk action can start partial writes"):
+                rows = inspect()
+                self.assertEqual(len(rows), 2)
+                for ref, row in rows.items():
+                    self.assertEqual(row["actions"], [])
+                    denied(ref)
+                self.assertTrue(all(jobs.get_job(key)["enabled"] for key in (job_id, last)))
+
+            jobs.mark_job_run(last, True)
+            with self.subTest("a completed job is not resumable"):
+                self.assertEqual(jobs.get_job(last)["state"], "completed")
+                rows = inspect()
+                completed, = set(rows) - {first}
+                self.assertEqual(rows[completed]["state"], "completed")
+                self.assertFalse(rows[completed]["enabled"])
+                self.assertEqual(rows[completed]["actions"], [])
+                denied(completed)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
