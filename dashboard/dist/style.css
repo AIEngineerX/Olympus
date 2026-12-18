@@ -10,8 +10,11 @@
   /* Hermes defines --color-card-foreground (its text colour) but, built with
      Tailwind v4, emits no --color-foreground or --color-background. */
   --olympus-fg: var(--color-card-foreground);
+  --olympus-error: color-mix(in srgb, var(--color-destructive) 56%, var(--olympus-fg));
+  --olympus-warning: color-mix(in srgb, var(--color-warning) 45%, var(--olympus-fg));
+  --olympus-success: color-mix(in srgb, var(--color-success) 50%, var(--olympus-fg));
   --olympus-hairline: var(--color-border);
-  --olympus-muted: var(--color-muted-foreground);
+  --olympus-muted: color-mix(in srgb, var(--color-muted-foreground) 72%, var(--olympus-fg));
   --olympus-radius: var(--radius);
   --olympus-radius-sm: calc(var(--radius) - 2px);
   --olympus-wait-tint: color-mix(in srgb, var(--color-warning) 8%, var(--color-card));
@@ -19,6 +22,7 @@
   min-height: 100%;
   padding: 20px 24px 32px;
   color: var(--olympus-fg);
+  font-family: var(--theme-font-sans, inherit);
   font-size: 14px;
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
@@ -77,25 +81,33 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 20px;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--olympus-hairline);
 }
 
 .olympus-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 14px;
 }
 
-.olympus-laurel {
+.olympus-crest {
   flex: none;
-  color: var(--olympus-fg);
+  color: oklch(from var(--olympus-fg) clamp(0.51, l, 0.8) 0.103 80);
 }
 
 .olympus-wordmark {
-  font-family: Charter, "Iowan Old Style", "Palatino Linotype", Georgia, ui-serif, serif;
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: 0.01em;
+  font-family: var(--font-rules-compressed, "Oswald", var(--theme-font-sans, system-ui));
+  font-size: 2.625rem;
+  font-weight: 300;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.olympus-header .olympus-census {
+  font-size: 13px;
+  color: var(--olympus-muted);
 }
 
 .olympus-census {
@@ -147,10 +159,19 @@
   font-weight: 600;
 }
 
-.olympus-key {
-  display: block;
-  margin: 12px 0 16px;
-  color: var(--olympus-hairline);
+.olympus-popout svg {
+  display: none;
+}
+
+.olympus-views .olympus-view-switch {
+  border-color: transparent;
+  border-radius: 0;
+  font-size: 13px;
+}
+
+.olympus-views .olympus-view-current {
+  background: transparent;
+  border-bottom: 2px solid currentColor;
 }
 
 /* Confirmation after a control: a quiet line, always in the layout so the
@@ -159,11 +180,11 @@
   min-height: 0;
   max-height: 0;
   overflow: hidden;
-  color: var(--color-success);
+  color: var(--olympus-success);
   font-size: 13px;
   font-weight: 600;
   opacity: 0;
-  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .olympus-notice-shown {
@@ -195,7 +216,6 @@
 
 .olympus-status-working .olympus-status-dot {
   background: var(--color-primary);
-  animation: olympus-pulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 .olympus-status-idle,
@@ -211,7 +231,7 @@
 }
 
 .olympus-status-waiting {
-  color: var(--color-warning);
+  color: var(--olympus-warning);
 }
 
 .olympus-status-waiting .olympus-status-dot {
@@ -220,7 +240,7 @@
 
 .olympus-status-failed,
 .olympus-status-stalled {
-  color: var(--color-destructive);
+  color: var(--olympus-error);
 }
 
 .olympus-status-failed .olympus-status-dot,
@@ -239,9 +259,8 @@
   display: none;
 }
 
-@keyframes olympus-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
+@keyframes olympus-spin {
+  to { transform: rotate(1turn); }
 }
 
 .olympus-avatar {
@@ -304,19 +323,11 @@
   color: var(--olympus-muted);
 }
 
-.olympus-live-dot {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--color-primary);
-  animation: olympus-pulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-
 /* ------------------------------------------------------------------ */
 /* Buttons, links, popover                                              */
 /* ------------------------------------------------------------------ */
 
+.olympus-cron-link,
 .olympus-button {
   min-height: 30px;
   padding: 4px 10px;
@@ -329,9 +340,10 @@
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.olympus-cron-link:hover,
 .olympus-button:hover:not(:disabled) {
   background: var(--color-accent);
 }
@@ -403,7 +415,7 @@
 }
 
 .olympus-action-done {
-  color: var(--color-success);
+  color: var(--olympus-success);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -467,7 +479,7 @@
 
 .olympus-popover-error,
 .olympus-error-text {
-  color: var(--color-destructive);
+  color: var(--olympus-error);
   font-size: 13px;
 }
 
@@ -475,7 +487,7 @@
 .olympus-perf-table td small.olympus-attention-text,
 .olympus-facts dd small.olympus-attention-text,
 .olympus-trend small.olympus-attention-text {
-  color: var(--color-warning);
+  color: var(--olympus-warning);
 }
 
 .olympus-popover-actions {
@@ -491,14 +503,64 @@
   display: grid;
   gap: 10px;
   margin-bottom: 16px;
-  padding: 14px 16px;
-  border: 1px solid var(--olympus-wait-line);
-  border-radius: var(--olympus-radius);
-  background: var(--olympus-wait-tint);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--olympus-hairline);
 }
 
-.olympus-banner h2 {
-  font-size: 15px;
+.olympus-banner h2,
+.olympus-advice summary > span {
+  font: 300 1.75rem/1.2 var(--font-rules-compressed, "Oswald", var(--theme-font-sans, system-ui));
+  letter-spacing: -0.015em;
+}
+
+.olympus-banner .olympus-count {
+  background: transparent;
+  color: var(--olympus-muted);
+  font-family: var(--theme-font-sans, system-ui);
+  font-weight: 500;
+  vertical-align: 2px;
+  padding: 0;
+}
+
+.olympus-advice {
+  margin: 0 0 20px;
+  padding: 0 0 16px;
+  border-bottom: 1px solid var(--olympus-hairline);
+}
+
+.olympus-advice summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  min-height: 40px;
+}
+
+.olympus-advice summary small {
+  margin-left: auto;
+  color: var(--olympus-muted);
+  font-size: 13px;
+  text-align: right;
+}
+
+.olympus-advice summary::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  margin: 0 6px 3px 0;
+}
+
+.olympus-advice[open] summary::after {
+  transform: rotate(225deg);
+}
+
+.olympus-recovery {
+  padding: 8px 0 16px;
+  color: var(--olympus-success);
   font-weight: 600;
 }
 
@@ -533,7 +595,65 @@
   min-width: 0;
 }
 
+.olympus-cron-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  gap: 14px;
+  border-color: color-mix(in srgb, var(--color-primary) 55%, var(--olympus-hairline));
+}
+
+.olympus-incident {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 16px 0;
+}
+
+.olympus-incident-stage {
+  color: var(--olympus-error);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.olympus-incident-stage .olympus-muted {
+  font-weight: 400;
+}
+
+.olympus-banner .olympus-incident .olympus-queue-title {
+  align-items: baseline;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.olympus-incident .olympus-agent-link {
+  font: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.olympus-banner .olympus-incident .olympus-queue-detail {
+  white-space: normal;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.olympus-banner .olympus-incident .olympus-cron-link {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  background: var(--olympus-fg);
+  color: var(--color-card);
+  font-weight: 600;
+}
+
+.olympus-banner .olympus-incident .olympus-cron-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .olympus-queue-title {
+  overflow-wrap: anywhere;
   display: flex;
   flex-wrap: wrap;
   gap: 0 8px;
@@ -587,6 +707,42 @@
 
 .olympus-roster-wrap {
   min-width: 0;
+  container-type: inline-size;
+}
+
+/* Keep the task readable as the inspector takes space. */
+@container (max-width: 900px) {
+  .olympus-roster tr > :is(:nth-child(4), :nth-child(6)) {
+    display: none;
+  }
+}
+
+@container (max-width: 760px) {
+  .olympus-roster tr > :nth-child(5) {
+    display: none;
+  }
+
+  .olympus-roster .olympus-cell-agent {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .olympus-agent-name small {
+    max-width: 112px;
+  }
+
+  .olympus-now-label,
+  .olympus-now small {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
+@container (max-width: 620px) {
+  .olympus-workspace-split .olympus-roster tr > :nth-child(7) {
+    display: none;
+  }
 }
 
 .olympus-roster {
@@ -630,7 +786,7 @@
 
 .olympus-row {
   cursor: pointer;
-  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .olympus-row:hover {
@@ -684,23 +840,13 @@
 
 .olympus-now {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  column-gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .olympus-now-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.olympus-now:not(:has(.olympus-live-dot)) {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.olympus-now small {
-  grid-column: -2;
 }
 
 .olympus-issues {
@@ -767,12 +913,12 @@
 
 .olympus-rate-low,
 .olympus-facts dd.olympus-rate-low {
-  color: var(--color-warning);
+  color: var(--olympus-warning);
 }
 
 .olympus-rate-bad,
 .olympus-facts dd.olympus-rate-bad {
-  color: var(--color-destructive);
+  color: var(--olympus-error);
 }
 
 .olympus-series-ok {
@@ -830,11 +976,11 @@
 }
 
 .olympus-run-outcome.olympus-error-text {
-  color: var(--color-destructive);
+  color: var(--olympus-error);
 }
 
 .olympus-run-outcome.olympus-attention-text {
-  color: var(--color-warning);
+  color: var(--olympus-warning);
 }
 
 /* With the inspector open the roster keeps its decision columns. */
@@ -897,7 +1043,6 @@
 .olympus-skeleton-bar {
   display: block;
   background: var(--color-muted);
-  animation: olympus-pulse 1.8s ease-in-out infinite;
 }
 
 .olympus-skeleton-avatar {
@@ -1096,11 +1241,11 @@
 }
 
 .olympus-step-error .olympus-step-text {
-  color: var(--color-destructive);
+  color: var(--olympus-error);
 }
 
 .olympus-step-waiting .olympus-step-text {
-  color: var(--color-warning);
+  color: var(--olympus-warning);
 }
 
 .olympus-work {
@@ -1135,11 +1280,11 @@
 }
 
 .olympus-work-row small.olympus-attention-text {
-  color: var(--color-warning);
+  color: var(--olympus-warning);
 }
 
 .olympus-work-row small.olympus-error-text {
-  color: var(--color-destructive);
+  color: var(--olympus-error);
 }
 
 .olympus-work-actions {
@@ -1447,16 +1592,16 @@ button.olympus-token-day {
 
 .olympus-verdict-cleared,
 .olympus-verdict-improved {
-  color: var(--color-success);
+  color: var(--olympus-success);
 }
 
 .olympus-verdict-worse {
-  color: var(--color-destructive);
+  color: var(--olympus-error);
 }
 
 .olympus-verdict-unchanged,
 .olympus-verdict-still-present {
-  color: var(--color-warning);
+  color: var(--olympus-warning);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1544,11 +1689,11 @@ button.olympus-token-day {
 }
 
 .olympus-severity-critical {
-  color: var(--color-destructive);
+  color: var(--olympus-error);
 }
 
 .olympus-severity-warning {
-  color: var(--color-warning);
+  color: var(--olympus-warning);
 }
 
 .olympus-settings {
@@ -1672,9 +1817,94 @@ button.olympus-token-day {
     padding: 14px 14px 28px;
   }
 
+  .olympus-header {
+    position: relative;
+    gap: 4px;
+    padding-bottom: 4px;
+    margin-bottom: 8px;
+  }
+
+  .olympus-banner {
+    gap: 4px;
+  }
+
+  .olympus-banner h2,
+  .olympus-advice summary > span {
+    font-size: 1.5rem;
+  }
+
+  .olympus-banner .olympus-incident {
+    padding: 6px 0 10px;
+  }
+
+  .olympus-wordmark {
+    font-size: 2rem;
+  }
+
+  .olympus-crest {
+    width: 40px;
+    height: 40px;
+  }
+
+  .olympus-brand {
+    gap: 9px;
+  }
+
+  .olympus-views .olympus-view-switch {
+    font-size: 12px;
+  }
+
+  .olympus-census {
+    width: 100%;
+    font-size: 13px;
+  }
+
   .olympus-header-meta {
     width: 100%;
     margin-left: 0;
+  }
+
+  .olympus-updated {
+    position: absolute;
+    top: 8px;
+    right: 46px;
+    font-size: 12px;
+  }
+
+  .olympus-views {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    width: 100%;
+  }
+
+  .olympus-view-switch {
+    flex: auto;
+    padding: 3px 5px;
+    justify-content: center;
+  }
+
+  .olympus-popout {
+    position: absolute;
+    top: -5px;
+    right: 0;
+    width: 40px;
+  }
+
+  .olympus-popout span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .olympus-popout svg {
+    display: block;
+  }
+
+  .olympus-queue-item {
+    gap: 6px 10px;
   }
 
   .olympus-workspace-split {
@@ -1735,6 +1965,7 @@ button.olympus-token-day {
     text-align: left;
   }
 
+  .olympus-cron-link,
   .olympus-button,
   .olympus-view-switch {
     min-height: 40px;
@@ -1756,10 +1987,12 @@ button.olympus-token-day {
     justify-content: flex-start;
   }
 
+  .olympus-incident,
   .olympus-queue-item-own {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .olympus-incident .olympus-queue-actions,
   .olympus-queue-item-own .olympus-queue-actions {
     grid-column: 1;
   }
@@ -1842,13 +2075,8 @@ button.olympus-token-day {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .olympus-status-working .olympus-status-dot,
-  .olympus-live-dot,
-  .olympus-skeleton-avatar,
-  .olympus-skeleton-bar {
-    animation: none;
-  }
-
+  .olympus-notice,
+  .olympus-cron-link,
   .olympus-button,
   .olympus-row {
     transition: none;
@@ -2019,7 +2247,6 @@ button.olympus-token-day {
 .olympus-lane-dot-running {
   border-color: var(--color-primary);
   background: var(--color-primary);
-  animation: olympus-pulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 .olympus-lane-dot-done {
@@ -2044,7 +2271,7 @@ button.olympus-token-day {
 }
 
 .olympus-lane-child-failed .olympus-lane-status {
-  color: var(--color-destructive);
+  color: var(--olympus-error);
 }
 
 /* The batch line is the last leaf of the tree. When subagents have finished
@@ -2084,7 +2311,7 @@ button.olympus-token-day {
 }
 
 .olympus-lane-fold-failed {
-  color: var(--color-destructive);
+  color: var(--olympus-error);
 }
 
 .olympus-lane-fold-toggle {
@@ -2279,7 +2506,6 @@ button.olympus-token-day {
 
 .olympus-glance-dot-working {
   background: var(--color-primary);
-  animation: olympus-pulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 .olympus-glance-dot-waiting {
@@ -2334,12 +2560,12 @@ button.olympus-token-day {
 }
 
 .olympus-glance-state-waiting {
-  color: var(--color-warning);
+  color: var(--olympus-warning);
 }
 
 .olympus-glance-state-failed,
 .olympus-glance-state-stalled {
-  color: var(--color-destructive);
+  color: var(--olympus-error);
 }
 
 .olympus-glance-state-idle,
@@ -2397,15 +2623,6 @@ button.olympus-token-day {
   min-width: 0;
   padding: 14px 0 16px;
   border-top: 1px solid var(--olympus-hairline);
-}
-
-.olympus-floor-station[data-status="idle"],
-.olympus-floor-station[data-status="unknown"] {
-  opacity: 0.62;
-}
-
-.olympus-floor-station[data-status="offline"] {
-  opacity: 0.5;
 }
 
 .olympus-floor-spokes {
@@ -2475,7 +2692,6 @@ button.olympus-token-day {
 
 .olympus-floor-station[data-status="waiting"] .olympus-floor-ring {
   border-color: var(--color-warning);
-  animation: olympus-pulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 .olympus-floor-station[data-status="failed"] .olympus-floor-ring,
@@ -2591,10 +2807,6 @@ button.olympus-token-day {
   background: var(--color-primary);
 }
 
-.olympus-floor-sat-running .olympus-floor-sat-dot {
-  animation: olympus-pulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-
 .olympus-floor-sat-done .olympus-floor-sat-dot,
 .olympus-floor-sat-ended .olympus-floor-sat-dot {
   background: var(--olympus-muted);
@@ -2621,7 +2833,7 @@ button.olympus-token-day {
 }
 
 .olympus-floor-sat-failed .olympus-floor-sat-state {
-  color: var(--color-destructive);
+  color: var(--olympus-error);
 }
 
 .olympus-floor-sat-state:empty {
@@ -2648,12 +2860,6 @@ button.olympus-token-day {
 
 .olympus-floor-sat-tool:empty {
   display: none;
-}
-
-.olympus-floor-sat-done,
-.olympus-floor-sat-ended,
-.olympus-floor-sat-failed {
-  opacity: 0.72;
 }
 
 .olympus-floor-sat-new {
@@ -2790,8 +2996,6 @@ button.olympus-token-day {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .olympus-floor-station[data-status="waiting"] .olympus-floor-ring,
-  .olympus-floor-sat-running .olympus-floor-sat-dot,
   .olympus-floor-sat-new {
     animation: none;
   }
@@ -2804,4 +3008,60 @@ button.olympus-token-day {
   .olympus-floor-pulse {
     display: none;
   }
+}
+
+.olympus-cron-link:hover,
+.olympus-row:hover,
+.olympus-button:hover {
+  transition-duration: 0s;
+}
+
+/* One activity mark per agent. Waiting and child rows stay still. */
+@media (prefers-reduced-motion: no-preference) {
+  .olympus-recovery {
+    animation: olympus-confirm 180ms ease-out;
+  }
+
+  @keyframes olympus-confirm {
+    from { opacity: 0.5; }
+  }
+
+  .olympus-status-working .olympus-status-dot,
+  .olympus-glance-dot-working {
+    width: 11px;
+    height: 11px;
+    border: 2px solid var(--color-primary);
+    border-right-color: transparent;
+    background: transparent;
+    animation: olympus-spin 1.2s steps(29) infinite;
+  }
+
+  .olympus-status-working.olympus-delegating .olympus-status-dot {
+    border: 1px solid var(--olympus-hairline);
+    position: relative;
+    animation-duration: 2.2s;
+    animation-timing-function: steps(53);
+  }
+
+  .olympus-delegating.olympus-status-working .olympus-status-dot::after {
+    content: "";
+    position: absolute;
+    top: -2px;
+    left: 2px;
+    width: 5px;
+    height: 5px;
+    background: var(--color-primary);
+    border-radius: 50%;
+  }
+}
+
+.olympus-stale .olympus-status-dot,
+.olympus-stale .olympus-glance-dot {
+  animation: none;
+  border: 1px solid var(--olympus-muted);
+  background: transparent;
+}
+
+.olympus-stale .olympus-status-dot::after {
+  display: none;
 }

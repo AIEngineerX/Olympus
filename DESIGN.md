@@ -14,9 +14,9 @@ colors:
   focus: "var(--color-ring)"
 typography:
   wordmark:
-    fontFamily: "Charter, Iowan Old Style, Palatino Linotype, Georgia, ui-serif, serif"
-    fontSize: "26px"
-    fontWeight: 600
+    fontFamily: "var(--font-rules-compressed, Oswald, system-ui)"
+    fontSize: "2.625rem"
+    fontWeight: 300
   heading:
     fontFamily: "inherit (Hermes theme fontSans)"
     fontSize: "15px"
@@ -52,7 +52,7 @@ Hermes as if Hermes had shipped it.
 
 ## 2. Color
 
-Olympus has no palette of its own. It reads the active Hermes theme through
+Olympus reads the active Hermes theme through
 `--color-*` tokens, so it is native in Hermes Teal, Midnight, Ember, Mono, Rosé
 and Nous Blue.
 
@@ -62,19 +62,24 @@ at runtime: text is `--color-card-foreground` (as `--olympus-fg`) and the page
 background is inherited. Use only tokens the Hermes page defines; the visual
 tests run against exactly that set.
 
-- **Accent** (`--color-primary`): the live dot, selection, primary buttons.
-- **Waiting** (`--color-warning`): "Waiting on you" and the Needs-you banner.
+- **Accent** (`--color-primary`) marks active work, selection and primary buttons.
+- **Waiting** (`--color-warning`) marks a decision. Keep queue totals neutral.
 - **Failure** (`--color-destructive`): Failed, Stalled, errors.
 - **Success** (`--color-success`): confirmations and "fixed" verdicts only.
 - Everything else is foreground, muted foreground and hairline borders.
 
-**The One Signal Rule.** A colour appears only when a state needs attention.
-Healthy and idle are plain text.
+Reserve gold for the crest. Derive its lightness from the active foreground
+so it reads as bronze on a light canvas and gold on a dark one. Use semantic
+colors for status. Healthy and idle are plain text.
 
 ## 3. Typography
 
-The Hermes theme font for everything except the wordmark. Tabular numerals for
-every number. Scale steps of about 1.2: 12 / 14 / 15 / 18 / 26 (wordmark).
+Use the host display face for the title, 42 px on the dashboard and 32 px
+on phones. Desktop uses the Portal display and body tokens, including font
+overrides. Its default is Oswald Light up to 48 px for the page and 30 px for
+panel titles. Body text uses the Hermes theme at 14 px with tabular figures.
+Keep status words readable by mixing semantic colors with the theme foreground.
+Check contrast against the rendered surface in both light and dark modes.
 
 ## 4. Surfaces and elevation
 
@@ -89,11 +94,14 @@ the inspector sitting beside the roster.
   time), helper counts, last active, runs per day for 7 days with the
   unsuccessful part marked plus the success rate, and issue count. The row
   opens the inspector.
-- **Status pill:** a word plus a dot. Working (accent dot, pulsing), Idle (no
-  colour), Waiting on you (warning), Failed (destructive), Stalled
-  (destructive), Offline (muted, outlined).
-- **Needs-you banner:** warning-tinted panel, top three items with avatar,
-  reason and one action, "+N more" to expand.
+- **Status** pairs a word with a marker. Working has one small rotating arc
+  per row (1.2 s), or an orbit for active delegation (2.2 s). All other
+  states hold still. Reduced motion keeps the labels and static markers.
+- **Needs you** lists the top three incidents on the dashboard. Expand for
+  the rest. Lead with the failure stage, agent and job. Explain what to
+  check and link to Routines on Desktop or Cron on the dashboard. Keep
+  noncritical setup findings in expandable Advice. A later confirmed
+  successful run of the same job can show a single recovery message.
 - **Inspector:** side panel with title row, setup line and controls; Needs
   you, Now (timeline), Scheduled, Kanban, How it's working; a footer of tokens
   per day, Kanban worker success and your fixes.
@@ -117,26 +125,27 @@ the inspector sitting beside the roster.
   at one column with three subagents per station.
 - **Floor:** every agent as a station at a fixed place, in name order, on a
   grid of 300 px columns (one column under 720 px). A station is the agent's
-  avatar disc at 44 px with a 2 px ring only for attention (waiting: warning,
-  breathing with the pulse curve; failed and stalled: destructive, still;
-  offline: dashed hairline), then name, status pill, what it is on with its
+  avatar disc at 44 px with a static 2 px ring for attention. Waiting uses
+  warning, failed and stalled use destructive, and offline uses a dashed
+  hairline. Each station shows name, status, current work with its
   elapsed time, the last minute's call count, and one row per subagent (dot,
   label, Done, Failed or Ended, time, last tool in monospace) joined to the disc by
   a hairline spoke in one SVG per station. Motion is only a record: a tool
   call since the last read expands one 1 px accent ring from the disc, 700 ms
   ease-out-quart, 2 px destructive for a failed call, at most six per read 90
   ms apart; a new subagent slides 16 px in from the disc in 260 ms as its
-  spoke draws; a finished one keeps its slot. Idle stations sit at 62%
-  opacity, offline at 50%. Nothing animates on first paint or on a read with
-  no change. Flat: no shadow, filter, gradient or blur, which the visual tests
-  assert.
+  spoke draws. A finished one keeps its slot. Keep text at full opacity.
+  Event animations stay off during first paint and unchanged reads.
 - **Charts:** hairline axes, tabular labels, one accent plus two muted tints.
   No chart without a labelled unit.
 
 ## 6. Identity
 
-- **Laurel mark** beside the serif wordmark in the header.
-- **One Greek-key hairline** under the header, drawn in `--color-border`.
+- The **crest** combines the summit, rising sun and two laurel branches.
+  Keep the mark still at 60 px on Desktop, 52 px on the dashboard and 40 px
+  on phones. The two hosts load separate entry points. Keep their SVG
+  paths identical and check the bounds with `npm run test:live`.
+- Use a plain hairline under the header in `--color-border`.
 - Nothing else decorative.
 
 ## 7. Do's and Don'ts
