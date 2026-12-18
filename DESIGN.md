@@ -97,7 +97,7 @@ the inspector sitting beside the roster.
 - **Status** pairs a word with a marker. Working has one small rotating arc
   per row (1.2 s), or an orbit for active delegation (2.2 s). All other
   states hold still. Reduced motion keeps the labels and static markers.
-- **Needs you** lists the top three incidents on the dashboard. Expand for
+- **Needs you** lists three incidents on desktop and one on phones. Expand for
   the rest. Lead with the failure stage, agent and job. Explain what to
   check and link to Routines on Desktop or Cron on the dashboard. Keep
   noncritical setup findings in expandable Advice. A later confirmed

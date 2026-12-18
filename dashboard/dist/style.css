@@ -1659,6 +1659,7 @@ button.olympus-token-day {
 
 .olympus-finding > div {
   display: grid;
+  overflow-wrap: anywhere;
   gap: 3px;
   min-width: 0;
 }

@@ -54,7 +54,7 @@ test.describe("Live view", () => {
       await expect(coder.locator(".olympus-lane-head .olympus-status")).toHaveText("Waiting on you");
 
       // Agents without a run keep their roster status, so none reads as calm when it is not.
-      await expect(page.locator(".olympus-live-idle")).toHaveText("No open runs: Analyst, Ops (Offline), Researcher (Waiting on you), Reviewer (Stalled), Writer (Failed)");
+      await expect(page.locator(".olympus-live-idle")).toHaveText("No recent run activity for Analyst, Ops (Offline), Researcher (Waiting on you), Reviewer (Stalled), Writer (Failed)");
 
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow).toBe(0);
@@ -145,11 +145,10 @@ test.describe("Live view", () => {
     });
   }
 
-  test("a fresh install says nothing is running", async ({ page }) => {
+  test("a fresh install explains which sessions Live shows", async ({ page }) => {
     await openLive(page, { state: "empty" }, DESKTOP);
     await expect(page.locator(".olympus-lane")).toHaveCount(0);
-    // One sentence, nothing else: no census, no idle line, no poll chrome.
-    await expect(page.locator(".olympus-live-empty")).toHaveText("Nothing is running. Start a chat, a cron job or a Kanban task and it shows here within 5 s.");
+    await expect(page.locator(".olympus-live-empty")).toHaveText("No open sessions with activity in the last 10 minutes. Longer pauses can hide a run. Checking every 5 seconds.");
     await expect(page.locator(".olympus-live > *")).toHaveCount(1);
   });
 

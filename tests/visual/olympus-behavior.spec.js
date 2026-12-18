@@ -23,6 +23,34 @@ function bannerItem(page, text) {
 }
 
 test.describe("Olympus behaviour", () => {
+  test("queue, answers and agent tables fit the space left by Hermes", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const width of [320, 390, 768, 1024, 1280]) {
+      await openPage(page, { state: "noisy" }, { width, height: 844 });
+      const banner = page.locator(".olympus-banner");
+      await expect(page.locator(".olympus-row").first()).toBeInViewport();
+      if (width <= 390) {
+        await expect(banner.locator("li")).toHaveCount(1);
+        await banner.getByRole("button", { name: /more/ }).click();
+        await expect(banner.locator("li")).toHaveCount(9);
+        await banner.getByRole("button", { name: "Show fewer" }).click();
+      }
+      await banner.getByRole("button", { name: "Answer", exact: true }).first().click();
+      const popover = page.locator(".olympus-popover");
+      await expect(popover).toBeVisible();
+      const box = await popover.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      await expect(popover).toHaveCSS("animation-name", "none");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      for (const view of ["performance", "checks"]) {
+        await openPage(page, { state: "noisy", view }, { width, height: 844 });
+        await page.locator(view === "checks" ? ".olympus-check" : ".olympus-perf-table").first().waitFor();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      }
+    }
+  });
+
   test("polling waits for a slow response instead of discarding it", async ({ page }) => {
     await page.clock.install();
     await openPage(page, { state: "noisy", delay: "11000" });
@@ -246,6 +274,8 @@ test.describe("Olympus behaviour", () => {
     const bars = fleetChart.locator("button.olympus-token-day");
     await expect(bars).toHaveCount(7);
     const busiest = fleetChart.locator('button.olympus-token-day[aria-label*=": ' + peak + ' runs"]').first();
+    // Closing the inspector can leave the pointer over a bar on the wider chart.
+    await page.mouse.move(0, 0);
     await expect(fleetChart.locator(".olympus-chart-value")).toHaveCount(0);
     await busiest.hover();
     await expect(fleetChart.locator(".olympus-chart-value")).toBeVisible();
