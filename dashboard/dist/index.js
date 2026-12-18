@@ -1033,8 +1033,8 @@
           )
         ],
         controls: [
-          el("button", { key: "pin", type: "button", className: "olympus-view-switch", "aria-pressed": ctx.pinned(agent),
-            title: "Keep at the top while this page is open", onClick: () => ctx.pin(agent) }, ctx.pinned(agent) ? "Unpin" : "Pin agent"),
+          agent.pin_key ? el("button", { key: "pin", type: "button", className: "olympus-view-switch", "aria-pressed": ctx.pinned(agent),
+            title: "Keep at the top while this page is open", onClick: () => ctx.pin(agent) }, ctx.pinned(agent) ? "Unpin" : "Pin agent") : null,
           agent.current && agent.current.kind === "session" && agent.current.ref ? el(SessionLink, { key: "current", target: { kind: "session", ref: agent.current.ref, label: "current" } }) : null,
           el("a", { key: "open", className: "olympus-link", href: routeLink("/profiles") }, "Open in Hermes")
         ]
@@ -2932,9 +2932,10 @@
       now,
       agents,
       agentById,
-      pinned: (agent) => pins.includes(agent.pin_key || agent.id),
+      pinned: (agent) => Boolean(agent.pin_key) && pins.includes(agent.pin_key),
       pin: (agent) => {
-        const key = agent.pin_key || agent.id;
+        const key = agent.pin_key;
+        if (!key) return;
         setPins((prev) => prev.includes(key) ? prev.filter((id) => id !== key) : [...prev, key]);
       },
       controls: Boolean(data && data.controls),

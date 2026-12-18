@@ -201,6 +201,23 @@ class HermesCronContract(unittest.TestCase):
                 self.assertEqual(len(limited["attempts"]), 21)
                 self.assertTrue(all(event["delivery"] == "suppressed" for event in limited["attempts"]))
 
+            with self.subTest("one busy routine can evict another routine's failure"):
+                previous = set(inspect())
+                quiet = create("weekly report")
+                quiet_ref, = set(inspect()) - previous
+                failure = executions.create_execution(quiet, source="manual")
+                executions.finish_execution(failure["id"], success=False)
+                before = history(plugin_api.overview())[quiet_ref]
+                self.assertEqual(before["coverage"], "available")
+                self.assertEqual(before["attempts"][0]["run"], "failed")
+
+                for _ in range(1000):
+                    executions.record_missed_occurrences(job_id, count=1, first_instant=None, detail="busy")
+                self.assertIsNone(executions.get_execution(failure["id"]))
+                after = history(plugin_api.overview())[quiet_ref]
+                self.assertEqual(after["attempts"], [])
+                self.assertEqual(after["coverage"], "limited")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -233,6 +233,16 @@ test("performance hides titles and content when labels are hidden", async ({ pag
   expect(messages).toEqual([]);
 });
 
+test("a numbered profile without a stable key cannot be pinned", async ({ page }, testInfo) => {
+  const messages = await openFixture(page, testInfo, DESKTOP, { state: "noisy", agents: "1" });
+  await page.locator('tr[data-agent="profile:extra_0"]').click();
+  const inspector = page.locator(".olympus-inspector");
+  await expect(inspector.locator("h2")).toHaveText("Profile 10");
+  await expect(inspector.getByRole("link", { name: "Open in Hermes" })).toBeVisible();
+  await expect(inspector.getByRole("button", { name: /^(Pin agent|Unpin)$/ })).toHaveCount(0);
+  expect(messages).toEqual([]);
+});
+
 test("pinning an agent keeps its emblem and moves it above the rest", async ({ page }, testInfo) => {
   const messages = await openFixture(page, testInfo, DESKTOP, { state: "noisy" });
   const rows = page.locator(".olympus-roster tr[data-agent]");

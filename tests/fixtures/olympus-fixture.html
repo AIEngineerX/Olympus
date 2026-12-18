@@ -177,7 +177,9 @@
       // ?agents=<n> grows the roster to n agents for scale checks.
       const extra = Number(params.get("agents") || 0);
       if (extra) {
-        const template = data.agents.agents[data.agents.agents.length - 1];
+        // Extra numbered profiles have no stable identity, as on pre-2.2 backends.
+        // Never duplicate the original profile's pin key across these rows.
+        const { pin_key, ...template } = data.agents.agents[data.agents.agents.length - 1];
         data.agents.agents = data.agents.agents.concat(Array.from({ length: extra }, (_, idx) => Object.assign({}, template, {
           id: "profile:extra_" + idx,
           label: "Profile " + (idx + 10),

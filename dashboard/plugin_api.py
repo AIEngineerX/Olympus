@@ -4943,13 +4943,14 @@ def routine_history(scan: Dict[str, Any], now: float) -> Dict[str, Any]:
                 f"SELECT job_id, claimed_at, status, {delivery} AS outcome, {scheduled} AS scheduled "
                 "FROM executions WHERE julianday(claimed_at) >= julianday(?) "
                 "AND julianday(claimed_at) <= julianday(?) "
-                "ORDER BY julianday(claimed_at) DESC, claimed_at DESC, id DESC LIMIT 1001",
+                "ORDER BY julianday(claimed_at) DESC, claimed_at DESC, id DESC LIMIT 1000",
                 (days[0], ts_to_iso(now)),
             ).fetchall()
             by_ref = {row["id"]: row for row in current}
+            # Hermes can prune older attempts at 1,000 terminal records per profile.
             for row in current:
-                row["coverage"] = "limited" if len(records) > 1000 else "available"
-            for record in records[:1000]:
+                row["coverage"] = "limited" if len(records) >= 1000 else "available"
+            for record in records:
                 row = by_ref.get(cron_ref(owner, record["job_id"]))
                 if not row:
                     continue
