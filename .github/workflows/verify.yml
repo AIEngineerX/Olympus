@@ -24,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -31,6 +32,12 @@ jobs:
           ref: bfc3c81caa2837c53baa6930c3c9a458b1c0acc0 # v1.0.6
           path: .hermes-source
           persist-credentials: false
+      # Hermes derives its version from Git tags in a source install.
+      - name: Verify the Hermes release tag against the pinned commit
+        working-directory: .hermes-source
+        run: |
+          git fetch --no-tags --depth=1 origin refs/tags/v1.0.6:refs/tags/v1.0.6
+          git describe --tags --exact-match --match v1.0.6 HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
@@ -66,8 +73,17 @@ jobs:
         run: ./${{ matrix.hermes }} tests/hermes_cron_contract.py
       - name: Frontend parses
         run: node --check dashboard/dist/index.js
-      - name: Whitespace check
-        run: git diff --check
+      - name: Check installed Desktop files
+        env:
+          HERMES_HOME: ${{ runner.temp }}/olympus-preflight
+          HERMES_DESKTOP_PYTHON: ${{ github.workspace }}/${{ matrix.hermes }}
+          PYTHONPATH: ${{ github.workspace }}/.hermes-source
+        run: |
+          git archive --format=zip --prefix=plugins/olympus/ -o candidate.zip HEAD
+          python -m zipfile -e candidate.zip "${{ runner.temp }}/olympus-preflight"
+          npm run test:desktop
+      - name: Check committed whitespace
+        run: git diff --check HEAD^ HEAD
       - name: Visual smoke
         run: npm run test:visual
       - uses: actions/upload-artifact@v4

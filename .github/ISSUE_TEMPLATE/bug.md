@@ -19,4 +19,6 @@ labels: bug
 
 **Steps that get there again**, if you have them:
 
-**Anything from the logs** (`hermes dashboard` terminal output, or the tail of `logs/errors.log` under HERMES_HOME) around the time it happened:
+**Relevant error message** (optional)
+
+Remove credentials, paths, private labels, prompts and message content from excerpts and screenshots. Keep full logs private.

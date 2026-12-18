@@ -10,10 +10,10 @@ those problems, or that blurs that boundary, will be sent back.
 
 ## Prerequisites
 
-- A working [Hermes Agent](https://github.com/NousResearch/hermes-agent) install (v0.21.6+) (`$HERMES_HOME`, default `~/.hermes`).
+- A working [Hermes Agent](https://github.com/NousResearch/hermes-agent) install (v0.21.7+) with a disposable `HERMES_HOME` for testing.
 - Python 3.10+ with PyYAML (`pip install pyyaml`; the standalone tests read
   `config.yaml` with it, Hermes itself uses its own loader) and Node.js.
-- For visual QA: run `npm install` once, then `npx playwright install chromium`
+- For visual QA: run `npm ci` once, then `npx playwright install chromium`
   if Chromium is not already installed for Playwright.
 - Optional but recommended: a local clone of `hermes-agent` to validate
   assumptions (schemas, env vars, plugin SDK) against the real source.
@@ -28,7 +28,7 @@ those problems, or that blurs that boundary, will be sent back.
 | `dashboard/manifest.json` | Plugin metadata (tab path, assets, api module, icon). |
 | `desktop/plugin.js` | The Hermes Desktop page (Desktop does not render web-dashboard tabs). |
 | `scripts/build-fixture-agents.py` | Regenerates the browser fixture's agents, queue and performance data from real scans of a seeded Hermes home. |
-| `scripts/install-dashboard-link.sh` | Symlinks the plugin into `$HERMES_HOME`. |
+| `scripts/install-dashboard-link.sh` | Links only the dashboard in a disposable home. Desktop requires the full plugin. |
 
 ## Local development loop
 
@@ -107,6 +107,23 @@ substitute for a live Hermes check, but it catches the most common regressions:
 console errors, horizontal overflow, unresolved Hermes theme colours, private
 label leaks, and broken desktop/mobile layout.
 
+## Refresh the README images
+
+Use the [release test environment](RELEASE.md#2-verify-before-committing)
+with `HERMES_SOURCE` and `OLYMPUS_TEST_HERMES_PYTHON` set. Use standalone
+Python for the generator. It starts a sessions-only gateway in a temporary
+home and scans the sample team with labels both shown and hidden.
+
+```sh
+python scripts/build-fixture-agents.py
+npm run test:visual
+npm run screenshots
+```
+
+Review all seven browser captures in `screenshots/`. The separate
+`desktop.png` must come from the installed [native app](dashboard/docs/HERMES_DESKTOP_INTEGRATION.md).
+Use a disposable home and check every image for private information.
+
 ## Commit conventions
 
 [Conventional Commits](https://www.conventionalcommits.org/) with a short,
@@ -141,7 +158,7 @@ Mounted at `/api/plugins/olympus/` behind the Hermes dashboard session token:
 | `GET /agent?ref=` | One agent's inspector |
 | `GET /performance?days=7\|30` | Run success, run time, tool failures and cost per agent, each against the window before |
 | `GET /performance/day?day=YYYY-MM-DD&agent=` | The runs started on one UTC day, newest 200, for the fleet or one agent |
-| `GET /live` | Every open run with its subagents, batch progress and the last minute of tool calls |
+| `GET /live` | Open runs active in the last ten minutes with their subagents, batch progress and the last minute of tool calls |
 | `GET /run?ref=` | One run, step by step |
 | `GET /resolve?kind=&ref=` | The id a control needs, looked up at click time; refused when controls are off |
 | `POST /actions` | Record a control in the action log |

@@ -341,6 +341,25 @@
       return () => document.removeEventListener("mousedown", outside);
     }, [open]);
 
+    React.useLayoutEffect(() => {
+      if (!open || !box.current) return;
+      const panel = box.current;
+      const inspector = panel.closest(".olympus-inspector");
+      function position() {
+        panel.style.translate = "";
+        const bounds = inspector && inspector.getBoundingClientRect();
+        const left = Math.max(0, bounds ? bounds.left : 0) + 12;
+        const right = Math.min(window.innerWidth, bounds ? bounds.right : window.innerWidth) - 12;
+        panel.style.maxWidth = (right - left) + "px";
+        const rect = panel.getBoundingClientRect();
+        const shift = Math.max(left - rect.left, Math.min(0, right - rect.right));
+        panel.style.translate = shift + "px";
+      }
+      position();
+      window.addEventListener("resize", position);
+      return () => window.removeEventListener("resize", position);
+    }, [open]);
+
     if (action.id !== "fix" && !controls) return null;
 
     function close() {
@@ -377,7 +396,7 @@
         // Keys pressed on a control never reach the roster row behind it;
         // Escape closes the popover first and only then the inspector.
         if (event.key === "Escape") {
-          if (open) { event.stopPropagation(); close(); }
+          if (open) { event.preventDefault(); event.stopPropagation(); close(); }
           return;
         }
         event.stopPropagation();
@@ -549,7 +568,7 @@
           onDone: ctx.onActionDone,
           primary: idx === 0 && action.id !== "fix"
         })),
-        !shown.length || !ctx.controls && shown.every((action) => action.id !== "fix")
+        !shown.length || (item.kind === "answer" && !shown[0].question) || (!ctx.controls && shown.every((action) => action.id !== "fix"))
           ? el("a", { className: item.link === "/cron" ? "olympus-cron-link" : "olympus-link", href: routeLink(item.link) },
             item.link_label || routeLabel(item.link), incident ? el("span", { "aria-hidden": "true" }, "→") : null)
           : null
@@ -559,6 +578,14 @@
 
   function NeedsYouBanner({ queue, ctx }) {
     const [expanded, setExpanded] = useState(false);
+    const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 720px)").matches);
+    useEffect(() => {
+      const media = window.matchMedia("(max-width: 720px)");
+      const update = () => setNarrow(media.matches);
+      media.addEventListener("change", update);
+      return () => media.removeEventListener("change", update);
+    }, []);
+
     const items = [];
     const advice = [];
     for (const item of asList(queue)) {
@@ -566,14 +593,15 @@
       else items.push(item);
     }
     if (!items.length && !advice.length) return null;
-    const shown = expanded ? items : items.slice(0, BANNER_ITEMS);
-    const more = items.length - BANNER_ITEMS;
+    const limit = narrow ? 1 : BANNER_ITEMS;
+    const shown = expanded ? items : items.slice(0, limit);
+    const more = items.length - limit;
     return el(React.Fragment, null,
       items.length ? el("section", { className: "olympus-banner", "aria-labelledby": "olympus-banner-title" },
         el("h2", { id: "olympus-banner-title" }, "Needs you", el("span", { className: "olympus-count" }, String(items.length))),
         el("ol", { className: "olympus-queue" }, shown.map((item) => el(QueueItem, { key: item.key, item, ctx, compact: true }))),
         more > 0 ? el("button", { type: "button", className: "olympus-link-button", "aria-expanded": expanded ? "true" : "false", onClick: () => setExpanded(!expanded) },
-          expanded ? "Show the top " + BANNER_ITEMS : "+" + more + " more") : null
+          expanded ? "Show fewer" : "+" + more + " more") : null
       ) : null,
       advice.length ? el("details", { className: "olympus-advice" },
         el("summary", null, el("span", null, "Advice"), el("small", null, advice.length > 1 ? plural(advice.length, "recommendation") : advice[0].title)),
@@ -804,13 +832,14 @@
   // How the agent's own sessions behave: what Kanban cannot show.
   function WorkingSection({ working, usage, ctx }) {
     const w = working || {};
+    const sampled = w.sessions !== 0;
     const tools = asList(w.top_tools);
     const signals = asList(w.signals);
     return el(InspectorSection, { title: "How it's working" },
       el("dl", { className: "olympus-facts" },
-        el("div", null, el("dt", null, "Typical run"), el("dd", null, w.median_run_seconds == null ? "No finished runs" : formatDuration(w.median_run_seconds) + (w.p90_run_seconds != null ? ", slow " + formatDuration(w.p90_run_seconds) : ""))),
-        el("div", null, el("dt", null, "Tools per run"), el("dd", null, String(w.tools_per_session || 0))),
-        el("div", null, el("dt", null, "Tokens per call"), el("dd", null, formatTokens(w.tokens_per_call))),
+        sampled && el("div", null, el("dt", null, "Typical run"), el("dd", null, w.median_run_seconds == null ? "No finished runs" : formatDuration(w.median_run_seconds) + (w.p90_run_seconds != null ? ", slow " + formatDuration(w.p90_run_seconds) : ""))),
+        sampled && el("div", null, el("dt", null, "Tools per run"), el("dd", null, String(w.tools_per_session || 0))),
+        sampled && el("div", null, el("dt", null, "Tokens per call"), el("dd", null, formatTokens(w.tokens_per_call))),
         el("div", null, el("dt", null, "Cost this week"), el("dd", null, formatMoney(usage && usage.cost_7d_usd)))
       ),
       tools.length ? el("p", { className: "olympus-tool-mix" },
@@ -824,13 +853,49 @@
           el("small", null, signal.detail),
           el(SessionLinks, { targets: signal.sessions })
         )
-      ))) : el("p", { className: "olympus-muted" }, "No looping, cost or context problems in its sessions."),
-      el("small", { className: "olympus-muted" }, "From " + (w.window || "recent sessions") + ". ",
+      ))) : el("p", { className: "olympus-muted" }, sampled
+        ? "No loop, cost or context warnings in the sessions checked."
+        : "No sessions for this agent in the latest scan."),
+      el("small", { className: "olympus-muted" }, sampled && "From " + (w.window || "recent sessions") + ". ",
         el("button", { type: "button", className: "olympus-link-button", onClick: ctx.openPerformance }, "See run performance"))
     );
   }
 
   const VERDICT_TEXT = { cleared: "Cleared", improved: "Improved", unchanged: "Unchanged", worse: "Worse", "still present": "Still present" };
+
+  // A full-screen panel must make the covered roster and host controls inert.
+  // Keep the same DOM on resize so an answer in progress survives the switch.
+  function InspectorPanel({ label, onClose, children }) {
+    const panel = useRef(null);
+    React.useLayoutEffect(() => {
+      const dialog = panel.current;
+      const narrow = window.matchMedia("(max-width: 1140px)");
+      function show() {
+        const active = document.activeElement;
+        const keepFocus = dialog.contains(active) && active.getClientRects().length;
+        if (dialog.open) dialog.close();
+        if (narrow.matches) dialog.showModal();
+        else dialog.show();
+        (keepFocus ? active : dialog).focus({ preventScroll: true });
+      }
+      show();
+      narrow.addEventListener("change", show);
+      return () => {
+        narrow.removeEventListener("change", show);
+        dialog.close();
+      };
+    }, []);
+    function dismiss(event) {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }
+    return el("dialog", {
+      ref: panel, className: "olympus-inspector", "aria-label": label,
+      onCancel: dismiss,
+      onKeyDown: (event) => { if (event.key === "Escape") dismiss(event); }
+    }, children);
+  }
 
   // The head every side panel shares: a back control for the narrow layout,
   // the avatar, the title with its lines of detail, and the controls with
@@ -848,24 +913,12 @@
   }
 
   function Inspector({ agentId, detail, error, ctx, onClose }) {
-    const panel = useRef(null);
-    useEffect(() => {
-      if (panel.current) panel.current.focus({ preventScroll: true });
-    }, [agentId]);
     const row = ctx.agentById[agentId];
     const agent = (detail && detail.agent) || row;
     if (!agent) return null;
     const usage = (detail && detail.usage) || {};
     const success = (detail && detail.success) || {};
-    return el("aside", {
-      ref: panel,
-      tabIndex: -1,
-      className: "olympus-inspector",
-      "aria-label": "Agent " + agent.label,
-      onKeyDown: (event) => {
-        if (event.key === "Escape") { event.stopPropagation(); onClose(); }
-      }
-    },
+    return el(InspectorPanel, { key: agentId, label: "Agent " + agent.label, onClose },
       el(InspectorHead, {
         backLabel: "Back to agents", agent, title: agent.label, closeLabel: "Close inspector", onClose,
         details: [
@@ -883,7 +936,7 @@
       }),
       error ? el("p", { className: "olympus-error-text", role: "alert" }, "Could not load this agent: " + error) : null,
       !detail && !error ? el(RosterSkeleton) : null,
-      detail && detail.start_gateway ? el("p", { className: "olympus-note" }, "Its gateway is not running, so scheduled jobs and Kanban work wait. Start it with ", el("code", null, detail.start_gateway), ".") : null,
+      detail && detail.start_gateway ? el("p", { className: "olympus-note" }, "No active gateway detected for this profile. To start one, use ", el("code", null, detail.start_gateway), ".") : null,
       detail && asList(detail.needs_you).length ? el(InspectorSection, { title: "Needs you", count: detail.needs_you.length },
         el("ol", { className: "olympus-queue" }, detail.needs_you.map((item) => el(QueueItem, { key: item.key, item, ctx, own: true })))
       ) : null,
@@ -1183,16 +1236,8 @@
   }
 
   function PerformancePanel({ row, days, ctx, onClose, onInspect, onDay }) {
-    const panel = useRef(null);
-    useEffect(() => { if (panel.current) panel.current.focus({ preventScroll: true }); }, [row.id]);
     const tools = asList(row.tools);
-    return el("aside", {
-      ref: panel,
-      tabIndex: -1,
-      className: "olympus-inspector",
-      "aria-label": "Performance of " + row.label,
-      onKeyDown: (event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }
-    },
+    return el(InspectorPanel, { key: row.id, label: "Performance of " + row.label, onClose },
       el(InspectorHead, {
         backLabel: "Back to performance", agent: row, title: row.label, closeLabel: "Close performance panel", onClose,
         details: [el("p", { key: "window" }, "Last " + days + " days")],
@@ -1231,7 +1276,6 @@
   function DayPanel({ day, agent, ctx, onClose, onInspect }) {
     const [report, setReport] = useState(null);
     const [error, setError] = useState(null);
-    const panel = useRef(null);
     const agentId = agent ? agent.id : null;
     useEffect(() => {
       let live = true;
@@ -1240,17 +1284,10 @@
       SDK.fetchJSON(API + "/performance/day?day=" + encodeURIComponent(day) + (agentId ? "&agent=" + encodeURIComponent(agentId) : ""))
         .then((next) => { if (live) { if (next.error) setError(next.error); else setReport(next); } })
         .catch((err) => { if (live) setError(toErrorMessage(err)); });
-      if (panel.current) panel.current.focus({ preventScroll: true });
       return () => { live = false; };
     }, [day, agentId]);
     const summary = report && report.summary;
-    return el("aside", {
-      ref: panel,
-      tabIndex: -1,
-      className: "olympus-inspector",
-      "aria-label": "Runs on " + dayTitle(day),
-      onKeyDown: (event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }
-    },
+    return el(InspectorPanel, { key: day, label: "Runs on " + dayTitle(day), onClose },
       el(InspectorHead, {
         backLabel: agent ? "Back to " + agent.label : "Back to performance", agent, title: dayTitle(day), closeLabel: "Close the day", onClose,
         details: [el("p", { key: "who" }, agent ? agent.label : "All agents")]
@@ -1277,7 +1314,6 @@
   function RunView({ runRef, onBack }) {
     const [detail, setDetail] = useState(null);
     const [error, setError] = useState(null);
-    const panel = useRef(null);
     useEffect(() => {
       let live = true;
       setDetail(null);
@@ -1285,18 +1321,11 @@
       SDK.fetchJSON(API + "/run?ref=" + encodeURIComponent(runRef))
         .then((result) => { if (live) { if (result.found) setDetail(result); else setError("Hermes no longer has this run."); } })
         .catch((err) => { if (live) setError(toErrorMessage(err)); });
-      if (panel.current) panel.current.focus({ preventScroll: true });
       return () => { live = false; };
     }, [runRef]);
     const run = detail && detail.run;
     const started = run ? parseTime(run.started_at) : null;
-    return el("aside", {
-      ref: panel,
-      tabIndex: -1,
-      className: "olympus-inspector",
-      "aria-label": "Run detail",
-      onKeyDown: (event) => { if (event.key === "Escape") { event.stopPropagation(); onBack(); } }
-    },
+    return el(InspectorPanel, { key: runRef, label: "Run detail", onClose: onBack },
       el("div", { className: "olympus-run-head" },
         el("button", { type: "button", className: "olympus-link-button", onClick: onBack }, "← Back to " + (detail ? detail.agent.label : "the agent")),
         run ? el("h2", null, run.label) : null,
@@ -1399,7 +1428,7 @@
   }
 
   // ---------------------------------------------------------------------
-  // Live: every open run and its subagents, read again every five seconds.
+  // Live: open runs active in the last ten minutes and their subagents, refreshed every five seconds.
   // One lane per agent with an open run; a run is two levels deep (the run,
   // then the subagents delegate_task opened under it), so each lane is a
   // short tree, not a graph. The backend orders lanes by what needs eyes
@@ -1559,7 +1588,7 @@
       const row = ctx.agentById[agent.id] || agent;
       return row.status && row.status !== "idle" && row.status_label ? row.label + " (" + row.status_label + ")" : row.label;
     });
-    return "No open runs: " + names.join(", ");
+    return "No recent run activity for " + names.join(", ");
   }
 
   function childRefs(payload) {
@@ -1628,7 +1657,7 @@
       error ? el("p", { className: "olympus-error-text", role: "alert" }, "Could not read live runs: " + error) : null,
       !live && !error ? el(RosterSkeleton) : null,
       live && !lanes.length ? el("p", { className: "olympus-muted olympus-live-empty" },
-        "Nothing is running. Start a chat, a cron job or a Kanban task and it shows here within " + live.poll_seconds + " s.") : null,
+        "No open sessions with activity in the last 10 minutes. Longer pauses can hide a run. Checking every " + live.poll_seconds + " seconds.") : null,
       lanes.map((lane) => el(Lane, { key: lane.agent.id, lane, ctx, readAt: live.generated_at, freshRefs, settled })),
       lanes.length && idle.length ? el("p", { className: "olympus-muted olympus-live-idle" }, noRunsLine(idle, ctx)) : null
     );
@@ -1714,7 +1743,7 @@
       id: "olympus-check-backlog",
       title: "Backlog",
       link: "/kanban",
-      lead: plural(Number(summary.tasks || 0), "stuck task") + ", grouped by who has to act. " + formatCount(summary.needs_you) + " need a person."
+      lead: plural(Number(summary.tasks || 0), "task") + " grouped by next step. " + formatCount(summary.needs_you) + (summary.needs_you === 1 ? " needs" : " need") + " a person."
     },
       el("ul", { className: "olympus-findings" }, groups.map((group) => el("li", { key: group.kind, className: "olympus-finding" },
         el("span", { className: "olympus-severity olympus-severity-" + group.severity }, plural(group.count, "task")),
@@ -1722,7 +1751,7 @@
           el("strong", null, group.label),
           el("p", null, group.action),
           el("small", null, [
-            group.oldest_days != null ? "oldest " + plural(group.oldest_days, "day") : null,
+            group.oldest_days != null ? "oldest " + (group.oldest_days ? plural(group.oldest_days, "day") : "under a day") : null,
             group.repeat_blocks ? group.repeat_blocks + " blocked more than once" : null,
             asList(group.assignees).map((a) => a.assignee + " " + a.count).join(", ")
           ].filter(Boolean).join(" · "))
@@ -1737,15 +1766,18 @@
     const signals = asList(data.signals);
     const hub = asList(data.hub).filter((item) => item.state && item.state !== "ok");
     if (!summary.total_skills && !signals.length) return null;
+    const issues = [
+      summary.stale ? summary.stale + " stale" : null,
+      summary.never_used ? summary.never_used + " never used" : null,
+      summary.hub_audit_fail ? summary.hub_audit_fail + " failed a security audit" : null
+    ].filter(Boolean);
     return el(CheckSection, {
       id: "olympus-check-skills",
       title: "Skills",
       link: "/skills",
-      lead: plural(Number(summary.total_skills || 0), "skill") + " installed. " + [
-        summary.stale ? summary.stale + " stale" : null,
-        summary.never_used ? summary.never_used + " never used" : null,
-        summary.hub_audit_fail ? summary.hub_audit_fail + " failed a security audit" : null
-      ].filter(Boolean).join(", ") + (summary.stale || summary.never_used || summary.hub_audit_fail ? "." : "No hygiene issues.")
+      lead: plural(Number(summary.total_skills || 0), "skill") + " installed. " +
+        (issues.length ? issues.join(", ") + "." : summary.state === "unknown" ? "Some checks lack data." :
+          signals.length || hub.length ? "Review the findings below." : "No issues detected.")
     },
       signals.length ? el("ul", { className: "olympus-findings" }, signals.map((item, idx) => el(Finding, { key: idx, item }))) : null,
       hub.length ? el(React.Fragment, null,

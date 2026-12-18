@@ -62,6 +62,8 @@ class GatewayDetectionTest(unittest.TestCase):
         rows = self.gateways()
         self.assertIn(("envonly", "telegram"), rows)
         self.assertTrue(rows[("envonly", "telegram")]["configured"])
+        self.assertNotIn(("configonly", "telegram"), rows)
+        self.assertNotIn("not-a-real-token", str(rows))
 
     @unittest.skipIf(HERMES_AVAILABLE, "standalone only: without Hermes, .env is never read")
     def test_without_hermes_env_is_not_read(self):

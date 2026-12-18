@@ -161,6 +161,18 @@
         needs_you: agentData.needs_you
       });
       const details = agentData.details;
+      if (fixtureState === "legacy-cron") {
+        // Preserve the pre-2.1.2 actions for stale-tab coverage only.
+        const target = { kind: "cron", ref: "job-changelog", name: "Publish changelog" };
+        const oldActions = [
+          { id: "run_now", label: "Run now", target, effect: "Run Publish changelog for Writer once, now. Its schedule does not change." },
+          { id: "pause", label: "Pause", target, effect: "Pause Publish changelog for Writer. It will not run until you resume it." }
+        ];
+        const writer = "profile:writer";
+        const issue = data.needs_you.find(item => item.kind === "cron_failed" && item.agent.id === writer);
+        issue.actions = oldActions;
+        details[writer].cron[0].actions = oldActions;
+      }
       // ?agents=<n> grows the roster to n agents for scale checks.
       const extra = Number(params.get("agents") || 0);
       if (extra) {
@@ -207,9 +219,8 @@
         fetchLog.writes.push({ method: init.method, path, query: url.split("?")[1] || "", body: init.body ? JSON.parse(init.body) : null });
         if (failPath && path.endsWith(failPath)) throw new Error("409: cannot " + failPath + " (fixture refusal)");
         const task = path.match(/\/tasks\/([^/]+)/);
-        const job = path.match(/\/cron\/jobs\/([^/]+)\/(pause|resume|trigger)/);
-        const ref = task ? decodeURIComponent(task[1]) : job ? decodeURIComponent(job[1]) : null;
-        const resolves = (init.method === "PATCH" && init.body && JSON.parse(init.body).status === "ready") || /\/(reclaim|reassign|trigger|pause)$/.test(path);
+        const ref = task ? decodeURIComponent(task[1]) : null;
+        const resolves = (init.method === "PATCH" && init.body && JSON.parse(init.body).status === "ready") || /\/(reclaim|reassign)$/.test(path);
         if (ref && resolves) {
           data.needs_you = data.needs_you.filter((item) => !item.actions.some((action) => action.target.ref === ref));
           data.agents.agents.forEach((agent) => {
@@ -318,7 +329,7 @@
           const q = query(url);
           const kind = q.get("kind");
           const ref = q.get("ref");
-          if (kind === "cron") return { allowed: true, found: true, job_id: ref, profile: "fixture" };
+          if (kind === "cron") return { allowed: false };
           if (kind === "task") return { allowed: true, found: true, task_id: ref, board: q.get("board") || "default" };
           return { allowed: true, found: true, profile: ref.replace("profile:", "") };
         }
@@ -326,7 +337,11 @@
           fetchLog.writes.push({ method: "POST", path, query: url.split("?")[1] || "", body: null });
           return { recorded: true };
         }
-        if (path.startsWith("/api/cron/jobs/") || path.startsWith("/api/plugins/kanban/")) return hermesWrite(url, init);
+        if (path.startsWith("/api/cron/jobs/")) {
+          fetchLog.writes.push({ method: init.method, path });
+          throw new Error("Unexpected cron write");
+        }
+        if (path.startsWith("/api/plugins/kanban/")) return hermesWrite(url, init);
         // A fresh object each read, as fetchJSON gives: a poll must re-render.
         if (fixtureState !== "static-user-plugin") return Object.assign({}, data);
         if (path === "/api/plugins/olympus/overview") throw new Error("404 /api/plugins/olympus/overview");

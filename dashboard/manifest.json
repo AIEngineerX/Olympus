@@ -1,7 +1,7 @@
 {
   "name": "olympus",
   "label": "Olympus",
-  "description": "Manage your Hermes agents: the roster, what needs you, run performance, and confirmed controls.",
+  "description": "Monitor Hermes agents, scheduled jobs and run reliability. Review incidents and confirm Kanban actions through Hermes.",
   "icon": "Activity",
   "version": "2.1.2",
   "tab": { "path": "/olympus", "position": "end" },

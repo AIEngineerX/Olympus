@@ -7,7 +7,7 @@
     "dev": "scripts/install-dashboard-link.sh && hermes dashboard --no-open --skip-build",
     "verify": "python3 -m py_compile dashboard/plugin_api.py && python3 -m unittest discover -s tests -p \"test_*.py\" && node --check dashboard/dist/index.js && git diff --check",
     "test:visual": "playwright test",
-    "test:visual:artifacts": "playwright test",
+    "screenshots": "node scripts/screenshots.mjs",
     "test:live": "node scripts/olympus-live-smoke.mjs",
     "test:performance": "node scripts/olympus-performance-smoke.mjs",
     "test:security": "node scripts/olympus-security-smoke.mjs",

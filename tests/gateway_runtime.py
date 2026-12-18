@@ -50,8 +50,15 @@ def running_gateway(home: Path, *, served=()):
         try:
             deadline = time.monotonic() + 60
             while proc.poll() is None and time.monotonic() < deadline:
-                if state.exists():
+                try:
                     record = json.loads(state.read_text(encoding="utf-8"))
+                except FileNotFoundError:
+                    pass
+                except PermissionError:
+                    # Windows can briefly deny reads while Hermes replaces the file.
+                    if os.name != "nt":
+                        raise
+                else:
                     if record.get("gateway_state") == "running" and set(record.get("served_profiles") or []) == {"default", *served}:
                         yield
                         return

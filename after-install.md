@@ -6,44 +6,41 @@
    hermes plugins enable olympus
    ```
 
-2. Open the dashboard and pick the **Olympus** tab:
+2. In Hermes Desktop, open **Hermes Market → Plugins → Installed** and
+   enable Olympus. On earlier versions look under **Capabilities → Plugins**.
+   Start with **Needs you**. **Open Routines** uses the active profile, so
+   check the profile before changing a job.
 
-   ```bash
-   hermes dashboard
-   ```
+3. For the complete roster and inspector, run `hermes dashboard` and open
+   **Olympus**. The default address is `http://127.0.0.1:9119/olympus`.
+   Restart the dashboard if the tab or data is missing after enabling.
 
-   Default address: `http://127.0.0.1:9119/olympus`. If the tab or its data
-   does not appear, restart `hermes dashboard` once.
+   **Agents** shows who needs help and why. **Live** shows open sessions
+   active in the last ten minutes. **Floor** and **Pop out** help you watch
+   several agents. Use **Performance** for run history and **Checks** for
+   backlog, spend, skills and policy.
 
-3. Start with **Agents**: your agents, what each is doing, and Needs you,
-   everything waiting on a person. **Live** shows every open run with its
-   subagents as it happens; **Floor** puts every agent at a fixed place in one
-   frame; **Pop out** keeps the roster in a small window on top of your other
-   work. **Performance** shows how reliably each agent's runs succeed, with the
-   runs behind any day a click away; **Checks** holds findings, backlog,
-   skills, policy and spend.
+4. To receive optional alerts, run `hermes olympus install-alerts --deliver telegram`
+   with your delivery target. This copies the script. Run the printed
+   `hermes cron create` command to schedule it.
 
-4. Optional alerts for tasks waiting on your answer, failed or stalled cron
-   jobs, stalled workers, gateways down while work waits, looping sessions
-   and spend spikes, delivered by a Hermes no-agent cron job:
-
-   ```bash
-   hermes olympus install-alerts --deliver telegram
-   ```
+   With `plugins.isolation: host`, the Olympus CLI is unavailable. Copy
+   `alerts/olympus_alerts.py` from the plugin into `$HERMES_HOME/scripts/`
+   and schedule it in Hermes Cron as a no-agent job.
 
 Olympus reads local Hermes state (sessions, Kanban, cron, config, log tails)
-and never writes Hermes files or databases. For cron changes use **Open Cron**
+without modifying those stores directly. For cron changes use **Open Cron**
 and verify the profile and job in Hermes. Kanban actions require confirmation
 and use the Hermes API. To turn them off, or to show session titles,
-task titles, cron names, model labels and paths on a private machine (hidden by
+task titles, cron names and model labels on a private machine (hidden by
 default), set this in `config.yaml`:
 
 ```yaml
 dashboard:
   olympus:
     controls: false            # no controls
-    expose_local_labels: true  # show local labels
+    expose_local_labels: false # change to true only on a private machine
 ```
 
 Olympus' own data lives in `$HERMES_HOME/plugin-data/olympus/`. Keep the Hermes
-dashboard on localhost; do not expose it to the internet.
+dashboard on localhost. The alert installer also writes the script described above.

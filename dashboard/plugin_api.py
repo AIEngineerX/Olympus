@@ -545,7 +545,7 @@ def build_evidence_sources(profiles: List[Dict[str, Any]], sessions: List[Dict[s
                 "optional_trust_metadata",
                 "optional_scan_metadata",
             ],
-            "redaction": "Only local hub metadata presence and counts are shown in Phase 0.",
+            "redaction": "Only local hub metadata presence and counts are shown.",
             "read_failures": int(hub_lock.exists() and hub_installed_count is None),
             "recommended_view": "/skills",
         },
@@ -2387,8 +2387,8 @@ BACKLOG_GROUPS = [
      "Usually clears on the next attempt. Look at the ones blocked for more than a day.", "info"),
     ("untyped", "Blocked without a reason kind",
      "The agent blocked without saying why. Open each task to read the reason.", "warning"),
-    ("triage", "Sent to triage after repeat blocks",
-     "Hermes moved these to triage because they were unblocked and blocked again for the same reason.", "warning"),
+    ("triage", "Waiting for triage",
+     "Review the task and any previous blocks in Kanban before assigning it.", "warning"),
     ("dependency", "Waiting on parent tasks",
      "Not actionable yet: these start when the tasks they depend on finish.", "info"),
 ]
@@ -2508,7 +2508,7 @@ def task_stale_reason(task: Dict[str, Any], now: Optional[float] = None) -> Opti
         if heartbeat:
             ts = datetime.fromisoformat(str(heartbeat).replace("Z", "+00:00")).timestamp()
             if now - ts > KANBAN_HEARTBEAT_STALE_SECONDS:
-                return "heartbeat stale"
+                return "heartbeat is stale"
     except Exception:
         pass
     try:
@@ -2946,7 +2946,7 @@ def build_agent_hq(profiles: List[Dict[str, Any]], gateways: List[Dict[str, Any]
             "kanban",
             "warning",
             "Clarify blocked work before tuning autonomy upward",
-            "Blocked tasks usually need clearer acceptance criteria, a dependency, or a human decision.",
+            "Check the reason in Kanban. Some tasks need an answer, others need a tool or a dependency.",
             ", ".join(str(t.get("title") or t.get("id")) for t in blocked_tasks[:4]),
             "/kanban",
             "Open Kanban",
@@ -2991,7 +2991,7 @@ def build_agent_hq(profiles: List[Dict[str, Any]], gateways: List[Dict[str, Any]
             "model",
             "warning",
             "Make routing explicit per profile",
-            "Agent tuning is easier when each profile has an intentional route.",
+            "These profiles have no model set locally. Check the inherited default before changing it.",
             ", ".join(str(a.get("label")) for a in missing_models[:4]),
             "/profiles",
             "Open Profiles",
@@ -3005,7 +3005,7 @@ def build_agent_hq(profiles: List[Dict[str, Any]], gateways: List[Dict[str, Any]
             "skill",
             "info",
             "Review skill coverage for bare profiles",
-            "Profiles with no local skills lack an explicit operating procedure.",
+            "Check whether these agents have the skills they need before assigning work.",
             ", ".join(str(a.get("label")) for a in zero_skill_profiles[:4]),
             "/skills",
             "Open Skills",
@@ -3170,7 +3170,7 @@ def build_skill_coverage(profiles: List[Dict[str, Any]], sessions: List[Dict[str
             "skill",
             "info",
             "Review bare profiles",
-            "Profiles with no local skills may still work, but their operating procedure is implicit and harder to tune.",
+            "Check whether these agents have the skills they need before assigning work.",
             ", ".join(str(p.get("label")) for p in zero_skill_profiles[:4]),
             "/skills",
             "Open Skills",
@@ -3500,7 +3500,7 @@ def task_actions(task: Dict[str, Any], who: str, now: float) -> List[Dict[str, A
     target = {"kind": "task", "ref": task["id"], "board": task["board"], "status": task.get("status"), "name": title}
     status = task.get("status")
     if status == "blocked" and task.get("block_kind") == "needs_input":
-        return [{**_action("answer", target, f"Post your answer on {title} as a comment and move it back to ready for {who}."),
+        return [{**_action("answer", target, f"Post your answer as a comment on “{title}” and move the task back to Ready for {who}."),
                  "question": task.get("block_reason")}]
     if status == "blocked":
         return [
@@ -3564,6 +3564,38 @@ def agent_behaviour(sessions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return signals
 
 
+def _cron_failure(job: Dict[str, Any], label: str) -> tuple[str, str, str, Optional[str]]:
+    run_marker = None
+    detail = job.get("last_error")
+    if not EXPOSE_LOCAL_LABELS and detail == public_error("error"):
+        detail = None
+    if job.get("schedule_error"):
+        failure = "Scheduling error"
+        title = f"{label} has a scheduling error"
+        guidance = "Check the schedule and next run in Cron."
+    elif job.get("last_status") == "delivery_failed":
+        failure = "Delivery failed"
+        title = f"{label} ran successfully, but delivery failed"
+        guidance = "The job ran successfully. Check its destination before running it again."
+    elif job.get("_prior_delivery_error"):
+        pending = job["last_status"] == "delivery_queued"
+        run_marker = "pending_run_at" if pending else "silent_run_at"
+        failure = "Delivery pending" if pending else "Previous delivery failed"
+        title = f"{label}: the previous delivery failed"
+        detail = None
+        guidance = ("The previous delivery failed. Wait for the queued delivery before retrying."
+                    if pending else "The latest run was silent. Check the destination in Cron.")
+    elif job.get("tools_failed"):
+        failure = "Tool calls failed"
+        title = f"{label} ran, but every tool call failed"
+        guidance = "Review the tool calls in Cron."
+    else:
+        failure = "Run failed"
+        title = f"{label} failed on its last run"
+        guidance = "Check the last run in Cron."
+    return failure, title, detail or guidance, run_marker
+
+
 def build_needs_you(
     profiles: List[Dict[str, Any]],
     cron: List[Dict[str, Any]],
@@ -3610,7 +3642,7 @@ def build_needs_you(
         if status == "blocked" and kind == "needs_input":
             queue.append(_queue_item(
                 f"answer:{task['id']}", "answer", "critical", agent,
-                f"{title} is waiting on your answer",
+                f"Answer needed · {title}",
                 task.get("block_reason") or "The agent stopped on a question only you can answer. Open the task in Kanban to read it.",
                 task.get("blocked_at") or task.get("created_at"), actions, "/kanban",
             ))
@@ -3618,7 +3650,7 @@ def build_needs_you(
             queue.append(_queue_item(
                 f"stalled:{task['id']}", "stalled", "critical", agent,
                 f"Worker stalled on {title}",
-                f"The worker's {stale}. Reclaim it to free the task, or give the task to another agent.",
+                f"The worker's {stale}. Reclaim the task or give it to another agent.",
                 task.get("last_heartbeat_at") or task.get("started_at"), actions, "/kanban",
             ))
         elif status == "blocked" and kind == "capability":
@@ -3655,37 +3687,10 @@ def build_needs_you(
         for job in jobs:
             label = display_name(job["label"], job["id"], "Job")
             if job.get("state") == "error":
-                run_marker = None
-                detail = job.get("last_error")
-                if not EXPOSE_LOCAL_LABELS and detail == public_error("error"):
-                    detail = None
-                if job.get("schedule_error"):
-                    failure = "Scheduling error"
-                    title = f"{label} has a scheduling error"
-                    guidance = "Check the schedule and next run in Cron."
-                elif job.get("last_status") == "delivery_failed":
-                    failure = "Delivery failed"
-                    title = f"{label} ran successfully, but delivery failed"
-                    guidance = "The job ran successfully. Check its destination before running it again."
-                elif job.get("_prior_delivery_error"):
-                    pending = job["last_status"] == "delivery_queued"
-                    run_marker = "pending_run_at" if pending else "silent_run_at"
-                    failure = "Delivery pending" if pending else "Previous delivery failed"
-                    title = f"{label}: the previous delivery failed"
-                    detail = None
-                    guidance = ("The previous delivery failed. Wait for the queued delivery before retrying."
-                                if pending else "The latest run was silent. Check the destination in Cron.")
-                elif job.get("tools_failed"):
-                    failure = "Tool calls failed"
-                    title = f"{label} ran, but every tool call failed"
-                    guidance = "Review the tool calls in Cron."
-                else:
-                    failure = "Run failed"
-                    title = f"{label} failed on its last run"
-                    guidance = "Check the last run in Cron."
+                failure, title, detail, run_marker = _cron_failure(job, label)
                 incident = _queue_item(
                     f"cron_failed:{job['id']}", "cron_failed", "critical", agent,
-                    title, detail or guidance,
+                    title, detail,
                     job.get("last_run_at"), [], "/cron",
                 )
                 incident.update(job_label=label, failure_label=failure)
@@ -3699,7 +3704,7 @@ def build_needs_you(
                 queue.append(_queue_item(
                     f"cron_overdue:{job['id']}", "cron_overdue", "critical", agent,
                     f"{label} is {int((now - due) // 60)} min overdue",
-                    "Hermes runs scheduled jobs from the gateway's cron ticker. An overdue job means the ticker is not running for this agent.",
+                    "Check the job in Cron for a scheduling delay, a paused gateway or a run still in progress.",
                     job.get("next_run_at"), [], "/cron",
                 ))
 
@@ -4952,21 +4957,26 @@ def build_alerts(scan: Dict[str, Any], history: Dict[str, Any], now: Optional[fl
 
     for job in scan["cron"]:
         where = " / ".join(str(part) for part in (job.get("profile"), job.get("schedule")) if part)
-        name = f"{job.get('label')} ({where})" if where else str(job.get("label"))
+        label = display_name(job["label"], job["id"], "Job")
+        name = f"{label} ({where})" if where else label
         if job.get("state") == "error":
-            add(f"cron-failed:{job.get('id')}", "critical", f"Cron job {name} failed: {job.get('last_error') or 'last run reported an error'}.")
+            failure, _, detail, marker = _cron_failure(job, label)
+            # A silent or queued run continues the previous delivery incident.
+            # A new execution failure must still alert during its cooldown.
+            stage = "delivery" if marker or failure == "Delivery failed" else failure
+            add(f"cron-failed:{job['id']}:{stage}", "critical", f"Cron job · {name} — {failure}. {detail}")
             continue
         due = parse_iso_ts(job.get("next_run_at"))
         # An offline gateway explains every overdue job it owns; that alert says so once.
         if job.get("enabled") and due is not None and now - due > CRON_OVERDUE_SECONDS and cron_profile(job) not in offline:
             late = int((now - due) // 60)
-            add(f"cron-overdue:{job.get('id')}", "critical", f"Cron job {name} is {late} min overdue; the cron ticker may have stopped.")
+            add(f"cron-overdue:{job.get('id')}", "critical", f"Cron job · {name} is {late} min overdue. Check the schedule and gateway in Cron.")
 
     for task in tasks:
         if task.get("status") == "blocked" and task.get("block_kind") == "needs_input":
             title = display_name(task.get("title"), str(task.get("id")), "Task")
-            question = task.get("block_reason") or "Open it in Kanban to read the question"
-            add(f"answer:{task.get('id')}", "critical", f"{title} is waiting on your answer ({task.get('assignee')}): {question}.")
+            question = task.get("block_reason") or "Open the task in Kanban to read the question."
+            add(f"answer:{task.get('id')}", "critical", f"Answer needed · {title} ({task.get('assignee')}) — {question}")
         if task_stale_reason(task, now):
             add(f"worker-stalled:{task.get('id')}", "critical", f"Kanban worker stalled on {task.get('title')} ({task.get('assignee')}): {task_stale_reason(task, now)}.")
 
@@ -5125,7 +5135,7 @@ def performance_day(day: str, agent: Optional[str] = None) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Live: every open run, its subagents, and the last minute of tool calls.
+# Live: recently active open runs, their subagents and the last minute of tool calls.
 #
 # A Hermes run is two levels deep by default: the parent session and the
 # subagent sessions delegate_task opened under it (``parent_session_id``,
@@ -5511,7 +5521,7 @@ def build_live(profiles: List[Dict[str, Any]], now: Optional[float] = None) -> D
 
 @router.get("/live")
 def live() -> Dict[str, Any]:
-    """Every open run with its subagents, for the Live view (polled every five seconds)."""
+    """Open runs active in the last ten minutes and their subagents, polled every five seconds."""
     refresh_expose_local_labels()
     started_at = time.perf_counter()
     profiles = collect_profiles()
