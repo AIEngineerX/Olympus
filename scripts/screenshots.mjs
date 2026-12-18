@@ -1,3 +1,4 @@
+import { serveDashboard } from "../tests/visual/dashboard-server.js";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { fileURLToPath } from "node:url";
@@ -13,10 +14,11 @@ const views = [
   ["glance", ".olympus-glance-row", "dark", 390, 620],
 ];
 const browser = await chromium.launch();
+const dashboard = await serveDashboard();
 try {
   for (const [name, selector, theme, width = 1480, height = 1040] of views) {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1.25 });
-    const url = new URL("../tests/fixtures/olympus-fixture.html", import.meta.url);
+    const url = new URL(dashboard.url);
     url.searchParams.set("view", ["agents-390", "inspector"].includes(name) ? "agents" : name);
     url.searchParams.set("theme", theme);
     if (name === "inspector") url.searchParams.set("agent", "profile:coder");
@@ -34,5 +36,6 @@ try {
     await page.close();
   }
 } finally {
+  await dashboard.close();
   await browser.close();
 }

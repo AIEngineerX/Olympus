@@ -1,5 +1,6 @@
 """Exercise the installed Hermes cron store and Olympus in a fresh interpreter."""
 
+import json
 import os
 import shutil
 import sys
@@ -150,14 +151,72 @@ class HermesCronContract(unittest.TestCase):
                 jobs.mark_job_run(job_id, True, status="delivery_queued", execution_id=execution)
                 executions.finish_execution(execution, success=True, delivery_outcome="queued")
                 waiting = plugin_api.overview()
+                def history(payload):
+                    return {row["id"]: row for row in payload["routine_history"]["rows"]}
+
+                self.assertEqual(history(waiting)[first]["attempts"][0]["delivery"], "queued")
                 self.assertNotIn(key, {item["key"] for item in waiting["needs_you"]})
                 self.assertNotIn(key, waiting["cron_successes"])
                 self.assertIn(key, waiting.get("cron_pending", {}))
                 self.assertEqual(scheduler.drain_delivery_queue({}, None), 1)
                 self.assertEqual(executions.get_execution(execution)["delivery_outcome"], "delivered")
                 settled = plugin_api.overview()
+                self.assertEqual(history(settled)[first]["attempts"][0]["delivery"], "delivered")
                 self.assertNotIn(key, settled["cron_pending"])
                 self.assertEqual(settled["cron_successes"][key]["at"], waiting["cron_pending"][key])
+
+
+            with self.subTest("same job ID in another profile cannot inherit a delivery"):
+                shutil.copyfile(home / "cron/jobs.json", other / "cron/jobs.json")
+                current = history(plugin_api.overview())
+                self.assertEqual(current[copied]["coverage"], "unavailable")
+                self.assertFalse(current[copied]["attempts"])
+                self.assertFalse((other / "cron/executions.db").exists())
+
+            with self.subTest("keep each attempt and expose no private ledger text"):
+                for status in ("failed", "suppressed", "not_configured", "unrecognized"):
+                    attempt = executions.create_execution(job_id, source="manual")
+                    executions.finish_execution(attempt["id"], success=True, delivery_outcome=status)
+                executions.record_missed_occurrences(job_id, count=3, first_instant="2026-01-02T00:00:00+02:00",
+                                                     detail="private missed detail")
+                before = (home / "cron/executions.db").read_bytes()
+                result = plugin_api.overview()["routine_history"]
+                self.assertEqual((home / "cron/executions.db").read_bytes(), before)
+                self.assertEqual(len(result["days"]), 7)
+                events = next(row["attempts"] for row in result["rows"] if row["id"] == first)
+                self.assertCountEqual([e["delivery"] for e in events],
+                                      ["delivered", "failed", "suppressed", "not_configured", "unknown", "unknown"])
+                missed, = [e for e in events if e["run"] == "missed"]
+                self.assertTrue(missed["first_due"].startswith("2026-01-01T22:00"))
+                for private in (job_id, execution, "original", "private missed detail", "second", "unrecognized"):
+                    self.assertNotIn(private, json.dumps(result))
+
+
+            with self.subTest("a busy routine reports the limit and keeps recent attempts"):
+                for _ in range(22):
+                    attempt = executions.create_execution(job_id, source="manual")
+                    executions.finish_execution(attempt["id"], success=True, delivery_outcome="suppressed")
+                limited = history(plugin_api.overview())[first]
+                self.assertEqual(limited["coverage"], "limited")
+                self.assertEqual(len(limited["attempts"]), 21)
+                self.assertTrue(all(event["delivery"] == "suppressed" for event in limited["attempts"]))
+
+            with self.subTest("one busy routine can evict another routine's failure"):
+                previous = set(inspect())
+                quiet = create("weekly report")
+                quiet_ref, = set(inspect()) - previous
+                failure = executions.create_execution(quiet, source="manual")
+                executions.finish_execution(failure["id"], success=False)
+                before = history(plugin_api.overview())[quiet_ref]
+                self.assertEqual(before["coverage"], "available")
+                self.assertEqual(before["attempts"][0]["run"], "failed")
+
+                for _ in range(1000):
+                    executions.record_missed_occurrences(job_id, count=1, first_instant=None, detail="busy")
+                self.assertIsNone(executions.get_execution(failure["id"]))
+                after = history(plugin_api.overview())[quiet_ref]
+                self.assertEqual(after["attempts"], [])
+                self.assertEqual(after["coverage"], "limited")
 
 
 if __name__ == "__main__":

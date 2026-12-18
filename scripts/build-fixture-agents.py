@@ -336,6 +336,7 @@ def scan(home: Path, seeded_at: float) -> dict:
         "generated_at": iso(seeded_at),
         "controls": overview["controls"],
         "agents": overview["agents"],
+        "routine_history": overview["routine_history"],
         "needs_you": overview["needs_you"],
         "details": {row["id"]: plugin_api.agent(row["id"]) for row in overview["agents"]["agents"]},
         "performance": performance,

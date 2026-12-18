@@ -3,7 +3,7 @@
   "label": "Olympus",
   "description": "Monitor Hermes agents, scheduled jobs and run reliability. Review incidents and confirm Kanban actions through Hermes.",
   "icon": "Activity",
-  "version": "2.1.2",
+  "version": "2.2.0",
   "tab": { "path": "/olympus", "position": "end" },
   "entry": "dist/index.js",
   "css": "dist/style.css",

@@ -1,9 +1,12 @@
 const fs = require("fs");
 const path = require("path");
-const { pathToFileURL } = require("url");
 const { expect, test } = require("@playwright/test");
+const { serveDashboard } = require("./dashboard-server");
 
-const fixtureBaseUrl = pathToFileURL(path.join(__dirname, "../fixtures/olympus-fixture.html")).href;
+let dashboard;
+test.beforeAll(async () => { dashboard = await serveDashboard(); });
+test.afterAll(async () => { await dashboard.close(); });
+
 
 const DESKTOP = { width: 1280, height: 720 };
 const MOBILE = { width: 390, height: 844 };
@@ -50,7 +53,7 @@ const scenarios = [
 ];
 
 function fixtureUrl(params) {
-  return `${fixtureBaseUrl}?${new URLSearchParams(params).toString()}`;
+  return `${dashboard.url}?${new URLSearchParams(params).toString()}`;
 }
 
 async function openFixture(page, testInfo, size, params) {
@@ -227,6 +230,39 @@ test("performance hides titles and content when labels are hidden", async ({ pag
   await expect(run.locator(".olympus-step").first()).toBeVisible();
   await expect(run).toContainText("Message content is hidden");
   expect((await collectVisualMetrics(page, 24)).privateLabelLeaks).toEqual([]);
+  expect(messages).toEqual([]);
+});
+
+test("a numbered profile without a stable key cannot be pinned", async ({ page }, testInfo) => {
+  const messages = await openFixture(page, testInfo, DESKTOP, { state: "noisy", agents: "1" });
+  await page.locator('tr[data-agent="profile:extra_0"]').click();
+  const inspector = page.locator(".olympus-inspector");
+  await expect(inspector.locator("h2")).toHaveText("Profile 10");
+  await expect(inspector.getByRole("link", { name: "Open in Hermes" })).toBeVisible();
+  await expect(inspector.getByRole("button", { name: /^(Pin agent|Unpin)$/ })).toHaveCount(0);
+  expect(messages).toEqual([]);
+});
+
+test("pinning an agent keeps its emblem and moves it above the rest", async ({ page }, testInfo) => {
+  const messages = await openFixture(page, testInfo, DESKTOP, { state: "noisy" });
+  const rows = page.locator(".olympus-roster tr[data-agent]");
+  const id = await rows.last().getAttribute("data-agent");
+  const portraits = rows.locator(".olympus-portrait");
+  const emblem = await portraits.last().getAttribute("data-portrait");
+  const slots = await portraits.evaluateAll(items => items.map(item => item.dataset.portrait));
+  expect(new Set(slots).size).toBeGreaterThan(1);
+  expect(await portraits.first().evaluate(async item => {
+    const sheet = new Image();
+    sheet.src = getComputedStyle(item).backgroundImage.slice(5, -2);
+    await sheet.decode();
+    return [sheet.naturalWidth, sheet.naturalHeight];
+  })).toEqual([768, 384]);
+  await rows.last().click();
+  await page.getByRole("button", { name: "Pin agent", exact: true }).click();
+  await expect(rows.first()).toHaveAttribute("data-agent", id);
+  await expect(rows.first().locator(".olympus-portrait")).toHaveAttribute("data-portrait", emblem);
+  await page.getByRole("button", { name: "Unpin", exact: true }).click();
+  await expect(rows.last()).toHaveAttribute("data-agent", id);
   expect(messages).toEqual([]);
 });
 

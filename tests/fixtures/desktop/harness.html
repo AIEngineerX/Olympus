@@ -36,6 +36,9 @@
 
       const params = new URLSearchParams(window.location.search);
       const data = window.__OLYMPUS_FIXTURE_DATA__;
+      const team = window.__OLYMPUS_FIXTURE_AGENTS__.labelled;
+      data.agents = team.agents;
+      data.routine_history = team.routine_history;
       data.needs_you = window.__OLYMPUS_FIXTURE_AGENTS__.labelled.needs_you.filter(item => item.kind === "cron_failed");
       data.needs_you[0] = {
         ...data.needs_you[0], failure_label: "Tool calls failed", job_label: "Morning market digest", actions: []

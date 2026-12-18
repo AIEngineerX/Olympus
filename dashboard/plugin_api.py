@@ -1,7 +1,9 @@
 """Backend for the Olympus Hermes dashboard plugin. Reads Hermes stores read-only; never writes them."""
 from __future__ import annotations
 
+import base64
 import json
+from collections import Counter
 import hashlib
 import math
 import logging
@@ -1590,6 +1592,7 @@ def collect_profiles() -> List[Dict[str, Any]]:
             "kind": "profile",
             "name": name,
             "_public_name": public_name,
+            "_emblem": profile_number,
             "label": label,
             "state": "active" if gstate == "running" else "idle",
             "trust_boundary": trust,
@@ -1631,9 +1634,16 @@ def collect_cron(profiles: Optional[List[Dict[str, Any]]] = None) -> List[Dict[s
     # its profile.
     profile_public_names = profile_public_map(as_list(profiles))
     out: List[Dict[str, Any]] = []
+    by_name = {p["name"]: p for p in as_list(profiles)}
     for raw_profile, home in profile_stores(profiles):
-        data = read_json(home / "cron" / "jobs.json") or {}
-        jobs = as_list(data.get("jobs") if isinstance(data, dict) else [])
+        path = home / "cron" / "jobs.json"
+        data = read_json(path)
+        valid = isinstance(data, dict) and isinstance(data.get("jobs"), list)
+        jobs = data["jobs"] if valid else []
+        if raw_profile in by_name:
+            by_name[raw_profile]["_jobs_unreadable"] = (not valid and path.exists()) or any(
+                not isinstance(job, dict) or not job.get("id") for job in jobs
+            )
         out.extend(_cron_rows(jobs, raw_profile, profile_public_names, _cron_last_run_tool_failures(home / "state.db", jobs)))
     return out
 
@@ -3397,6 +3407,7 @@ AGENT_STATUS_LABELS = {
 }
 AGENT_STATUS_ORDER = list(AGENT_STATUS_LABELS)
 AGENT_ACTIVITY_DAYS = 7
+_PIN_SALT = os.urandom(16)
 FAILING_TASK_ATTEMPTS = 2
 QUEUE_KIND_ORDER = ("answer", "stalled", "cron_failed", "failing", "blocked", "offline", "cron_overdue", "unassigned", "behaviour", "finding")
 ACTION_LABELS = {
@@ -3947,7 +3958,9 @@ def build_agents(
         rows.append({
             "id": profile["id"],
             "label": profile["label"],
-            "avatar": agent_avatar(str(profile["label"])),
+            "avatar": agent_avatar(str(profile["label"])), "emblem": profile.get("_emblem"),
+            # Anonymous profile numbers may change when a profile disappears.
+            "pin_key": hashlib.blake2s(raw.encode(), key=_PIN_SALT, digest_size=12).hexdigest(),
             "role": profile.get("role"),
             "role_state": profile.get("role_state"),
             "status": status,
@@ -4587,7 +4600,7 @@ def build_performance(profiles: List[Dict[str, Any]], days: int, now: Optional[f
         summary = summarize_runs(runs, tools, day_list)
         previous = window_summary(previous_runs)
         agents.append({
-            "id": profile["id"], "label": profile["label"], "avatar": agent_avatar(str(profile["label"])),
+            "id": profile["id"], "label": profile["label"], "avatar": agent_avatar(str(profile["label"])), "emblem": profile.get("_emblem"),
             **summary, "previous": previous, "trend": trend_between(summary, previous),
         })
     fleet = summarize_runs(all_runs, all_tools, day_list)
@@ -4625,7 +4638,7 @@ def build_day_runs(profiles: List[Dict[str, Any]], day: str, agent: Optional[str
     for profile in profiles:
         if agent is not None and profile["id"] != agent:
             continue
-        who = {"id": profile["id"], "label": profile["label"], "avatar": agent_avatar(str(profile["label"]))}
+        who = {"id": profile["id"], "label": profile["label"], "avatar": agent_avatar(str(profile["label"])), "emblem": profile.get("_emblem")}
         for run in _store_runs(Path(str(profile["_path"])) / "state.db", since, until=until):
             if not run["subagent"] and not run["rotated"]:
                 runs.append({**run, "_agent": who})
@@ -4886,6 +4899,87 @@ def build_fix_tracking(con: sqlite3.Connection, tuning: Dict[str, Any], now: Opt
     return out
 
 
+# The execution ledger owns both the run and its eventual delivery. A retry
+# has another row. Do not infer a send from jobs.json or match by timestamp.
+ROUTINE_LIMIT = 24
+ATTEMPT_LIMIT = 21
+
+
+def routine_history(scan: Dict[str, Any], now: float) -> Dict[str, Any]:
+    days = activity_days(now)
+    jobs = scan["cron"]
+    rows = []
+    missing = []
+    counts = Counter(job["id"] for job in jobs)
+    grouped = group_cron_by_profile([j for j in jobs if counts[j["id"]] == 1][:ROUTINE_LIMIT])
+    for profile in scan["profiles"]:
+        owner = profile["name"]
+        if profile.get("_jobs_unreadable"):
+            missing.append(profile["label"])
+        owned = grouped.get(owner, [])
+        if not owned:
+            continue
+        db = Path(profile["_path"]) / "cron" / "executions.db"
+        current = []
+        for job in owned:
+            current.append({
+                "id": job["id"], "agent": profile["id"],
+                "label": display_name(job["label"], job["id"], "Job"),
+                "attempts": [], "coverage": "unavailable",
+            })
+        rows.extend(current)
+        con = None
+        try:
+            con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)
+            con.row_factory = sqlite3.Row
+            columns = table_columns(con, "executions")
+            if not {"id", "job_id", "status", "claimed_at"} <= columns:
+                continue
+            delivery = "delivery_outcome" if "delivery_outcome" in columns else "NULL"
+            scheduled = "scheduled_instant" if "scheduled_instant" in columns else "NULL"
+            # One bounded read per profile. Convert IDs inside this read, so
+            # no raw job ID has to travel with the public cron rows.
+            records = con.execute(
+                f"SELECT job_id, claimed_at, status, {delivery} AS outcome, {scheduled} AS scheduled "
+                "FROM executions WHERE julianday(claimed_at) >= julianday(?) "
+                "AND julianday(claimed_at) <= julianday(?) "
+                "ORDER BY julianday(claimed_at) DESC, claimed_at DESC, id DESC LIMIT 1000",
+                (days[0], ts_to_iso(now)),
+            ).fetchall()
+            by_ref = {row["id"]: row for row in current}
+            # Hermes can prune older attempts at 1,000 terminal records per profile.
+            for row in current:
+                row["coverage"] = "limited" if len(records) >= 1000 else "available"
+            for record in records:
+                row = by_ref.get(cron_ref(owner, record["job_id"]))
+                if not row:
+                    continue
+                if len(row["attempts"]) >= ATTEMPT_LIMIT:
+                    row["coverage"] = "limited"
+                    continue
+                at = ts_to_iso(record["claimed_at"])
+                if not at or at[:10] not in days:
+                    row["coverage"] = "limited"
+                    continue
+                status, outcome = record["status"], record["outcome"]
+                attempt = {
+                    "at": at[:19] + "Z",
+                    "run": status if status in ("claimed", "running", "completed", "failed", "cancelled", "missed") else "unknown",
+                    "delivery": outcome if outcome in ("delivered", "failed", "queued", "not_configured", "suppressed", "suppressed_acked") else "unknown",
+                }
+                if status == "missed":
+                    attempt["first_due"] = ts_to_iso(record["scheduled"])
+                row["attempts"].append(attempt)
+        except (OSError, sqlite3.Error):
+            # Missing on older Hermes, locked during migration or unreadable.
+            # Never open a writable connection to recover a ledger.
+            pass
+        finally:
+            if con is not None:
+                con.close()
+    return {"days": days, "rows": rows, "omitted": len(jobs) - len(rows), "unreadable": missing}
+
+
 def overview_payload(scan: Dict[str, Any]) -> Dict[str, Any]:
     profile_labels = {p["name"]: p["label"] for p in scan["profiles"]}
     con = history_db()
@@ -4899,6 +4993,7 @@ def overview_payload(scan: Dict[str, Any]) -> Dict[str, Any]:
         "controls": controls_enabled(),
         "agents": scan["agents"],
         "needs_you": scan["needs_you"],
+        "routine_history": routine_history(scan, time.time()),
         # A new run may leave the incident queue before the delivery worker settles it.
         # Retained delivery errors already carry pending_run_at on the incident itself.
         "cron_pending": {
@@ -5056,6 +5151,13 @@ def alert_report(now: Optional[float] = None, *, preview: bool = False) -> str:
     fresh = select_new_alerts(alerts, state, now)
     state_path.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
     return format_alerts(fresh)
+
+
+@router.get("/artwork")
+def artwork() -> Dict[str, str]:
+    # Desktop loads the plugin from a blob, without a relative asset base.
+    art = Path(__file__).parent / "dist" / "olympus.webp"
+    return {"webp": base64.b64encode(art.read_bytes()).decode("ascii")}
 
 
 @router.get("/overview")
@@ -5464,7 +5566,7 @@ def build_live(profiles: List[Dict[str, Any]], now: Optional[float] = None) -> D
     for profile in profiles:
         home = Path(str(profile["_path"]))
         store = _store_live(home / "state.db", now)
-        agent = {"id": profile["id"], "label": profile["label"], "avatar": agent_avatar(str(profile["label"]))}
+        agent = {"id": profile["id"], "label": profile["label"], "avatar": agent_avatar(str(profile["label"])), "emblem": profile.get("_emblem")}
         if not store["runs"]:
             idle.append(agent)
             continue

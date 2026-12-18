@@ -2,13 +2,13 @@
 
 See which [Hermes](https://github.com/NousResearch/hermes-agent) agent needs you and why. **Needs you** brings together blocked tasks, failed or late jobs, stalled workers and offline gateways across profiles.
 
-**2.1.2 is a release candidate.** The screenshots below show this checkout. The published 2.1.1 package has older controls and visuals. [Release notes](CHANGELOG.md) · [Plan and evidence](PRODUCT.md#release-progress)
+**2.2.0 is in development on this branch.** The screenshots show this checkout. The default branch still contains the 2.1.2 candidate. The published 2.1.1 package has older controls and visuals. [Release notes](CHANGELOG.md) · [Plan and evidence](PRODUCT.md#release-progress)
 
 ![Dashboard showing the incident queue above seven agents and their weekly run history](screenshots/agents.png)
 
 ## Install
 
-Use Hermes Agent **0.21.7 or newer**. The catalog installs the published package. Until you upgrade to 2.1.2, keep controls disabled as shown [below](#controls-and-privacy). Close older tabs before upgrading.
+Use Hermes Agent **0.21.7 or newer**. The catalog installs the published package. Until you upgrade to 2.1.2 or later, keep controls disabled as shown [below](#controls-and-privacy). Close older tabs before upgrading.
 
 ```sh
 hermes plugins install olympus
@@ -24,17 +24,22 @@ For a direct Git install, replace the first command with `hermes plugins install
 
 | Question | Open |
 | --- | --- |
-| Did the report run? Did delivery fail? | **Needs you** distinguishes execution and delivery problems. A later successful run alone cannot confirm receipt. [Desktop recovery example](screenshots/desktop.png) |
+| Did the report run? Did delivery fail? | **Needs you** distinguishes execution and delivery problems. A later successful run alone cannot confirm receipt. [Desktop roster](screenshots/desktop.png) |
+| Was the report retried? | Open [Routine history](screenshots/history.png) on Desktop or **History** on the dashboard. Select a day to compare the recorded attempts, newest first. |
 | What is one agent waiting for? | [Inspector](screenshots/inspector.png) for tasks, jobs and recent activity. [Phone view](screenshots/agents-390.png) |
 | Is a run still active? | [Live](screenshots/live.png) shows open sessions active in the last ten minutes, their helpers and the last minute of tool calls. |
 | Can I watch several agents at once? | [Floor](screenshots/floor.png) groups helpers under each agent. [Pop out](screenshots/glance.png) keeps a compact roster nearby. |
 | Which runs failed or cost more? | [Performance](screenshots/performance.png) compares periods and opens individual runs. **Checks** covers backlog, spend, skills and policy. |
 
-Desktop focuses on incidents, Advice and follow-up. The full roster and analysis views are in the dashboard. Dashboard images use a sample team with labels enabled. The Desktop image is from a disposable Windows installation.
+To keep an agent at the top while the page is open, choose **Pin** on Desktop or **Pin agent** in the dashboard inspector. The incident queue keeps its urgency order. Desktop uses your Hermes avatars when local labels are visible. Private profiles use anonymous portraits. The dashboard cycles through eight original engravings. Check the label before acting.
+
+History covers seven UTC days by the time Hermes recorded the attempt. A grouped miss can cover several earlier slots. **Delivered** means Hermes recorded delivery. **No send** includes local or suppressed output. Missing records cannot establish a missed run. A day stays marked if any visible attempt failed, even after a retry.
+
+The preview covers up to 24 unambiguous routines, 21 attempts per routine and the latest 1,000 records per profile in the window. Check Hermes for omitted results. Older versions without an execution ledger show unavailable history. Dashboard screenshots use a sample team with labels enabled. Desktop captures use local test data on Windows.
 
 ## Controls and privacy
 
-In **2.1.2**, Olympus monitors scheduled jobs. To make changes, choose **Open Cron** in the dashboard or **Open Routines** in Desktop. Check the profile and job in Hermes first. Routines opens the active profile's list.
+Olympus monitors scheduled jobs. To make changes, choose **Open Cron** in the dashboard or **Open Routines** in Desktop. Check the profile and job in Hermes first. Routines opens the active profile's list.
 
 The dashboard can answer, retry, reclaim, reassign or assign Kanban work through Hermes. Each action asks for confirmation and records the result. Answering posts a comment and then moves the task to Ready. If the second step fails, check the task before posting again.
 
@@ -62,7 +67,7 @@ Alerts rely on the Hermes scheduler. A stopped scheduler cannot report its own o
 
 ## Data and limits
 
-Olympus reads local Hermes stores across profiles, including sessions and messages in `state.db`, cron jobs, run output and usage records, Kanban databases, gateway state, profile and configuration files, skills and hub metadata, log tails and live delegation transcripts. It saves history, fixes, the action log and alert state in `$HERMES_HOME/plugin-data/olympus/`. Installing alerts also writes `$HERMES_HOME/scripts/olympus_alerts.py`.
+Olympus reads local Hermes stores across profiles, including sessions and messages in `state.db`, cron jobs, read-only execution ledgers, run output and usage records, Kanban databases, gateway state, profile and configuration files, skills and hub metadata, log tails and live delegation transcripts. It saves history, fixes, the action log and alert state in `$HERMES_HOME/plugin-data/olympus/`. Installing alerts also writes `$HERMES_HOME/scripts/olympus_alerts.py`.
 
 Olympus makes no third-party network calls and stores no credentials. It asks Hermes which messaging platforms are configured without opening profile `.env` files. Hermes flags `channel_platforms_configured` as private. If unavailable, only explicitly enabled channels in configuration are visible.
 

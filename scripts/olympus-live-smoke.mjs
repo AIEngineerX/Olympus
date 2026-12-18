@@ -43,6 +43,9 @@ const viewSections = {
   Floor: [
     [".olympus-floor-station", ""],
   ],
+  History: [
+    [".olympus-week", "Routine history"],
+  ],
   Performance: [
     [".olympus-performance", ""],
   ],
@@ -284,10 +287,38 @@ async function inspectViewport(browser, viewport, sessionToken) {
       box.x + box.width > frame.x + frame.width || box.y + box.height > frame.y + frame.height;
     return { width, height, clipped, ink: box.width > 0 && box.height > 0 };
   });
+  await page.locator(".olympus-header").evaluate(async header => {
+    const summit = header.querySelector(".olympus-summit");
+    const portrait = document.querySelector(".olympus-roster .olympus-portrait");
+    const images = [];
+    if (header.clientWidth >= 740) {
+      if (!summit.offsetHeight) throw new Error("Missing wide header engraving");
+      images.push([getComputedStyle(summit).maskImage, 3]);
+    } else if (summit.offsetHeight) throw new Error("Engraving crowds narrow header");
+    if (portrait) images.push([getComputedStyle(portrait).backgroundImage, 2]);
+    for (const [paint, ratio] of images) {
+      const src = paint.match(/url\("([^"]+)"\)/)?.[1];
+      if (!src || new URL(src).origin !== location.origin) throw new Error("Expected local artwork");
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      if (img.naturalWidth !== img.naturalHeight * ratio) throw new Error("Wrong artwork aspect ratio");
+    }
+  });
   const initial = await collectMetrics(page, viewSections.Agents);
   const views = {};
   for (const [label, sections] of Object.entries(viewSections)) {
     await showView(page, label, sections);
+    if (label === "History") {
+      const days = page.locator(".olympus-week-days button");
+      const count = await days.count();
+      if (count % 7) throw new Error("Incomplete history week");
+      if (count) {
+        const day = days.nth(6);
+        await day.press("Enter");
+        await page.locator(".olympus-attempts").waitFor({ timeout: 5000 });
+      }
+    }
     views[label] = await collectMetrics(page, sections);
   }
   await context.close();

@@ -209,7 +209,8 @@ class AgentsTest(AgentsHome):
         scan = plugin_api.scan_hermes()
         payload = plugin_api.overview_payload(scan)
 
-        text = json.dumps({"agents": payload["agents"], "needs_you": payload["needs_you"]})
+        text = json.dumps({"agents": payload["agents"], "needs_you": payload["needs_you"],
+                           "history": payload["routine_history"]})
         for private in ("Pick a database", "Refactor the billing module", "Weekly post", "job-w-1", "t-answer", "coder", "hermes -p ops"):
             self.assertNotIn(private, text)
         self.assertIn("hermes -p <profile> gateway start", text)

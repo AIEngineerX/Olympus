@@ -121,7 +121,7 @@ npm run screenshots
 ```
 
 Review all seven browser captures in `screenshots/`. The separate
-`desktop.png` must come from the installed [native app](dashboard/docs/HERMES_DESKTOP_INTEGRATION.md).
+`desktop.png` and `history.png` must come from the installed [native app](dashboard/docs/HERMES_DESKTOP_INTEGRATION.md).
 Use a disposable home and check every image for private information.
 
 ## Commit conventions
@@ -154,7 +154,7 @@ Mounted at `/api/plugins/olympus/` behind the Hermes dashboard session token:
 
 | Route | Purpose |
 | --- | --- |
-| `GET /overview` | Roster, Needs you, findings, backlog, skills, policy, spend |
+| `GET /overview` | Roster, Needs you, seven-day routine history, findings, backlog, skills, policy, spend |
 | `GET /agent?ref=` | One agent's inspector |
 | `GET /performance?days=7\|30` | Run success, run time, tool failures and cost per agent, each against the window before |
 | `GET /performance/day?day=YYYY-MM-DD&agent=` | The runs started on one UTC day, newest 200, for the fleet or one agent |
