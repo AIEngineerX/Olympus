@@ -32,6 +32,20 @@ test.describe("Olympus behaviour", () => {
     await expect(page).toHaveURL(/view=performance/);
   });
 
+  test("Performance keeps names readable and the table within its column", async ({ page }) => {
+    for (const width of [768, 1024, 1280]) {
+      for (const agent of ["", "profile:coder"]) {
+        await openPage(page, { state: "noisy", view: "performance", agent }, { width, height: 844 });
+        const table = page.locator(".olympus-perf-table");
+        await expect(table).toBeVisible();
+        if (agent) await expect(page.locator(".olympus-inspector")).toBeVisible();
+        expect(await table.evaluate(el => el.offsetWidth - el.parentElement.clientWidth)).toBeLessThanOrEqual(0);
+        const name = table.getByText("Researcher", { exact: true });
+        expect(await name.evaluate(el => el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight))).toBeLessThan(2);
+      }
+    }
+  });
+
   test("queue, answers and agent tables fit the space left by Hermes", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     for (const width of [320, 390, 768, 1024, 1280]) {

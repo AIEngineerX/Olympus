@@ -1809,8 +1809,63 @@ button.olympus-token-day {
   flex: 1;
 }
 
+/* Allow metric headings to wrap before squeezing names into a column of letters. */
+@container (max-width: 1160px) {
+  .olympus-perf-table th {
+    white-space: normal;
+  }
+
+  .olympus-perf-table th,
+  .olympus-perf-table td {
+    padding-inline: 5px;
+  }
+
+  .olympus-perf-table .olympus-cell-agent {
+    min-width: 150px;
+  }
+}
+
+/* Leave room for Hermes navigation, the table and a 360px inspector. */
+@media (max-width: 1140px) {
+  .olympus-workspace-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .olympus-inspector {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    background: var(--color-card);
+  }
+
+  .olympus-back {
+    display: inline-block;
+    grid-column: 1 / -1;
+    justify-self: start;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--olympus-fg);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .olympus-back::before {
+    content: "\2190  ";
+  }
+
+  .olympus-close {
+    display: none;
+  }
+}
+
 /* ------------------------------------------------------------------ */
-/* Narrow screens: stacked agent cards, full-screen inspector           */
+/* Narrow screens: stacked agent cards                                 */
 /* ------------------------------------------------------------------ */
 
 @media (max-width: 720px) {
@@ -1908,10 +1963,6 @@ button.olympus-token-day {
     gap: 6px 10px;
   }
 
-  .olympus-workspace-split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   /* Each card names its own fields, so the column header row goes. */
   .olympus-roster thead {
     display: none;
@@ -2005,38 +2056,6 @@ button.olympus-token-day {
   .olympus-popover {
     right: auto;
     left: 0;
-  }
-
-  .olympus-inspector {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-    max-height: none;
-    border: 0;
-    border-radius: 0;
-    background: var(--color-card);
-  }
-
-  .olympus-back {
-    display: inline-block;
-    grid-column: 1 / -1;
-    justify-self: start;
-    min-height: 40px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--olympus-fg);
-    font: inherit;
-    font-size: 13px;
-    cursor: pointer;
-  }
-
-  .olympus-back::before {
-    content: "\2190  ";
-  }
-
-  .olympus-close {
-    display: none;
   }
 
   .olympus-step {
