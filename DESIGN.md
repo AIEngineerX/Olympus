@@ -161,6 +161,24 @@ the inspector sitting beside the roster.
   Distinguish execution and delivery in text. Animate only the selected
   detail opening, for 180 ms when motion is allowed.
 
+## Pantheon · Desktop prototype
+
+Use the [Desktop artwork and motion guide](https://github.com/NousResearch/hermes-agent/blob/b6953a524c1c91ad74f4ff0fc1ae9c5812ff4cfb/apps/desktop/DESIGN.md#artwork)
+and SDK AgentOrb. Keep native identities in the roster and comparison.
+The inspected member gets an original engraved cameo on a warm ground
+in both themes. A public mythological name may select its own portrait.
+Otherwise rotate the six motifs by public slot. These can repeat and
+never imply a role or a capability. Fall back to the native identity
+when the local atlas is unavailable. Inherit Portal type, neutral surfaces and
+semantic ink. Keep status and identity visible without relying on colour.
+
+The jade meter shows successful runs out of finished runs. The blue meter
+shows configured profile slots in use on this board. Keep the denominator
+visible, suppress unknown meters and never infer a health score. Selecting
+a member may animate detail entry once. Suppress motion on refresh and
+when the host requests reduced motion. Verify both themes, anonymous
+identities, keyboard operation and the narrow layout.
+
 ## 7. Do's and Don'ts
 
 Do keep agents as the subject of every screen; state status in words; confirm

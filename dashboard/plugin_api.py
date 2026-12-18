@@ -35,9 +35,16 @@ except Exception:
         return Path(val) if val else Path.home() / ".hermes"
 
 try:
-    import yaml  # type: ignore
-except Exception:
-    yaml = None
+    from yaml import safe_load
+except ImportError:
+    try:
+        from ruamel.yaml import YAML
+    except ImportError:
+        safe_load = None
+    else:
+        # Hermes ships ruamel.yaml. Each request needs its own parser.
+        def safe_load(text: str) -> Any:
+            return YAML(typ="safe").load(text)
 
 router = APIRouter()
 logger = logging.getLogger("olympus.dashboard")
@@ -117,8 +124,7 @@ LOG_ERROR_PATTERNS = [
 ]
 
 
-def olympus_settings() -> Dict[str, Any]:
-    """The ``dashboard.olympus`` block of config.yaml (raises if unreadable)."""
+def active_config() -> Dict[str, Any]:
     try:
         from hermes_cli.config import load_config_readonly
         cfg: Any = load_config_readonly() or {}
@@ -126,7 +132,12 @@ def olympus_settings() -> Dict[str, Any]:
         # Standalone loads (plugin unit tests) run without hermes_cli on
         # sys.path; read the active HERMES_HOME config directly.
         cfg = read_yaml(get_hermes_home() / "config.yaml")
-    dashboard_cfg = cfg.get("dashboard") if isinstance(cfg, dict) else None
+    return cfg if isinstance(cfg, dict) else {}
+
+
+def olympus_settings() -> Dict[str, Any]:
+    """The ``dashboard.olympus`` block of config.yaml (raises if unreadable)."""
+    dashboard_cfg = active_config().get("dashboard")
     olympus_cfg = dashboard_cfg.get("olympus") if isinstance(dashboard_cfg, dict) else None
     return olympus_cfg if isinstance(olympus_cfg, dict) else {}
 
@@ -967,10 +978,10 @@ def read_yaml(path: Path) -> Dict[str, Any]:
         text = path.read_text(errors="replace")
     except Exception:
         return {}
-    if yaml is None:
+    if safe_load is None:
         return _parse_simple_yaml(text)
     try:
-        data = yaml.safe_load(text)
+        data = safe_load(text)
         return data if isinstance(data, dict) else {}
     except Exception:
         return _parse_simple_yaml(text)
@@ -1026,10 +1037,26 @@ def kanban_board_db(slug: str) -> Path:
     return root / "kanban" / "boards" / slug / "kanban.db"
 
 
-def read_kanban_current() -> str:
-    current_path = kanban_root() / "kanban" / "current"
-    current = current_path.read_text(errors="replace").strip() if current_path.exists() else ""
-    return current or "default"
+def read_kanban_current(boards: List[Dict[str, Any]]) -> Optional[str]:
+    # Resolve only against discovered boards. Never open a user-supplied DB path.
+    known = {b["_slug"] for b in boards if b["_selectable"]}
+    pin = os.environ.get("HERMES_KANBAN_DB", "").strip()
+    if pin:
+        try:
+            pinned = Path(pin).expanduser()
+        except RuntimeError:  # A ~user pin can have no home on this host.
+            return None
+        return next((name for name in known if kanban_board_db(name) == pinned), None)
+    override = os.environ.get("HERMES_KANBAN_BOARD", "").strip().lower()
+    if override in known:
+        return override
+    try:
+        current = (kanban_root() / "kanban" / "current").read_text(encoding="utf-8-sig").strip().lower()
+    except FileNotFoundError:
+        return "default"
+    except (OSError, UnicodeError):
+        return None
+    return current if current in known else "default"
 
 
 def discover_kanban_boards() -> List[Dict[str, Any]]:
@@ -1037,6 +1064,7 @@ def discover_kanban_boards() -> List[Dict[str, Any]]:
     boards: List[Dict[str, Any]] = [{
         "slug": "default",
         "_slug": "default",
+        "_selectable": True,
         "name": "Default",
         "description": "Default Kanban board",
         "db_exists": (root / "kanban.db").exists(),
@@ -1052,13 +1080,15 @@ def discover_kanban_boards() -> List[Dict[str, Any]]:
                 boards.append({
                     "slug": public_slug,
                     "_slug": p.name,
+                    "_selectable": bool(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", p.name))
+                    and (p / "board.json").is_file() and not meta.get("archived"),
                     "name": public_label(meta.get("name") or p.name, public_slug, "board"),
                     "description": meta.get("description") if EXPOSE_LOCAL_LABELS else None,
                     "db_exists": (p / "kanban.db").exists(),
                 })
         except Exception:
             pass
-    current = read_kanban_current()
+    current = read_kanban_current(boards)
     for board in boards:
         board["is_current"] = str(board.get("_slug") or board.get("slug")) == current
     return boards
@@ -1573,11 +1603,23 @@ def collect_profiles() -> List[Dict[str, Any]]:
         soul_exists = (home / "SOUL.md").exists()
         skills_dir = home / "skills"
         skill_count = 0
+        local_skills = Counter()
+        disabled = _cfg_value(cfg, "skills", "disabled")
         if skills_dir.exists():
             try:
-                skill_count = sum(1 for p in skills_dir.rglob("SKILL.md") if p.is_file())
-            except Exception:
+                for path in skills_dir.rglob("SKILL.md"):
+                    if not path.is_file():
+                        continue
+                    skill_count += 1
+                    if path.parent == skills_dir or path.is_symlink() or path.parent.is_symlink():
+                        continue
+                    if any(part.startswith(".") for part in path.relative_to(skills_dir).parts):
+                        continue
+                    if disabled is None or (isinstance(disabled, list) and path.parent.name not in disabled):
+                        local_skills[path.parent.name] += 1
+            except OSError:
                 skill_count = 0
+                local_skills.clear()
         gstate = root_gateway if name == "default" else gateway_process_state(home)
         gateway_mode = "own" if gstate == "running" else None
         if gstate != "running" and name in multiplexed:
@@ -1601,6 +1643,8 @@ def collect_profiles() -> List[Dict[str, Any]]:
             "provider": provider_name if EXPOSE_LOCAL_LABELS else ("configured" if provider_name else None),
             "has_soul": soul_exists,
             "skill_count": skill_count,
+            # Bare names with multiple local definitions are ambiguous to Hermes.
+            "_local_skills": [name for name, count in local_skills.items() if count == 1],
             "gateway_state": gstate,
             "gateway_mode": gateway_mode,
             "dashboard_home": home.resolve() == base,
@@ -2039,7 +2083,7 @@ def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
 
             for t in task_rows:
                 status = str(row_value(t, "status", "unknown"))
-                assignee = str(row_value(t, "assignee") or "unassigned")
+                assignee = str(row_value(t, "assignee") or "")
                 public_assignee = public_profile_label(assignee, profile_public_names) or "unassigned"
                 if status in OPEN_KANBAN_STATUSES:
                     load = assignee_load.setdefault(assignee, {
@@ -2080,9 +2124,9 @@ def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
                             slug,
                             public_task_id,
                         )
-                if status == "ready" and assignee == "unassigned":
+                if status == "ready" and not assignee:
                     add_attention("warning", f"Ready task is unassigned: {title}", "Dispatcher cannot claim ready work without an assignee.", slug, public_task_id)
-                if status == "ready" and assignee != "unassigned" and profile_gateway.get(assignee) not in ("running", None):
+                if status == "ready" and assignee and profile_gateway.get(assignee) not in ("running", None):
                     add_attention("warning", f"Ready task may not dispatch: {title}", f"Assignee {public_assignee} does not have a visible running gateway.", slug, public_task_id)
                 if status == "blocked":
                     add_attention("warning", f"Blocked task: {title}", "Blocked Kanban work needs operator review or clearer acceptance criteria.", slug, public_task_id)
@@ -2096,6 +2140,7 @@ def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
                         pass
 
                 forced_skills: List[str] = []
+                parsed_skills = None
                 raw_skills = row_value(t, "skills")
                 if raw_skills:
                     try:
@@ -2131,6 +2176,7 @@ def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
                     "_created_ts": safe_float(created_at),
                     "goal_max_turns": row_value(t, "goal_max_turns"),
                     "_skills": forced_skills,
+                    "_comparable": isinstance(parsed_skills, list) and all(isinstance(x, str) and x.strip() for x in parsed_skills),
                     "forced_skill_count": len(forced_skills),
                     "model_override": row_value(t, "model_override") if EXPOSE_LOCAL_LABELS else ("override" if row_value(t, "model_override") else None),
                     "session_ref": row_value(t, "session_id") if EXPOSE_LOCAL_LABELS else (safe_id(row_value(t, "session_id"), "session") if row_value(t, "session_id") else None),
@@ -2203,7 +2249,7 @@ def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
                     task_id = str(row_value(e, "task_id", ""))
                     public_task_id = task_id if EXPOSE_LOCAL_LABELS else safe_id(task_id, "task")
                     raw_title = str(row_value(e, "title") or task_id or "task")
-                    assignee = str(row_value(e, "assignee") or "unassigned")
+                    assignee = str(row_value(e, "assignee") or "")
                     public_assignee = public_profile_label(assignee, profile_public_names) or "unassigned"
                     event_ref = public_ref(row_value(e, "id"), "event") or "event"
                     recent_events.append({
@@ -2237,8 +2283,7 @@ def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
         all_events.extend(as_list(board.pop("_recent_events", [])))
     all_events.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
     attention.sort(key=lambda x: _severity_rank(str(x.get("severity"))))
-    current_board = read_kanban_current()
-    public_current_board = current_board if (EXPOSE_LOCAL_LABELS or current_board == "default") else safe_id(current_board, "board")
+    public_current_board = next((b["slug"] for b in boards if b["is_current"]), None)
     return {
         "current": public_current_board,
         "boards": boards,
@@ -2838,8 +2883,8 @@ def detect_friction(sessions: List[Dict[str, Any]], kanban: Optional[Dict[str, A
 def build_agent_hq(profiles: List[Dict[str, Any]], gateways: List[Dict[str, Any]], cron: List[Dict[str, Any]], sessions: List[Dict[str, Any]], kanban: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     kanban = kanban or {}
     assignee_load = {
-        str(a.get("_assignee") or a.get("assignee")): a for a in as_list(kanban.get("assignee_load"))
-        if isinstance(a, dict) and (a.get("_assignee") or a.get("assignee"))
+        a["_assignee"]: a for a in as_list(kanban.get("assignee_load"))
+        if isinstance(a, dict) and a.get("_assignee")
     }
     cron_by_profile = group_cron_by_profile(cron)
 
@@ -2853,7 +2898,7 @@ def build_agent_hq(profiles: List[Dict[str, Any]], gateways: List[Dict[str, Any]
     failed_runs = [r for r in kanban_items(kanban, "_runs") if is_failed_run(r)]
     ready_unassigned = [
         t for t in kanban_items(kanban, "_tasks")
-        if t.get("status") == "ready" and (not t.get("assignee") or t.get("assignee") == "unassigned")
+        if t.get("status") == "ready" and not t.get("_assignee")
     ]
     blocked_tasks = [
         t for t in kanban_items(kanban, "_tasks")
@@ -3092,7 +3137,7 @@ def build_skill_coverage(profiles: List[Dict[str, Any]], sessions: List[Dict[str
     profile_rows: List[Dict[str, Any]] = []
     for profile in profiles:
         raw_name = str(profile.get("name") or "default")
-        profile_tasks = [t for t in tasks if str(t.get("_assignee") or t.get("assignee")) == raw_name]
+        profile_tasks = [t for t in tasks if t.get("_assignee") == raw_name]
         profile_forced = [t for t in profile_tasks if int(t.get("forced_skill_count") or 0) > 0]
         profile_sessions = [s for s in sessions if session_matches_profile(s, raw_name)]
         profile_looping = [s for s in profile_sessions if int(s.get("tool_call_count") or 0) >= RUNAWAY_TOOLS_THRESHOLD]
@@ -3268,7 +3313,7 @@ def build_orchestration(kanban: Optional[Dict[str, Any]]) -> Dict[str, Any]:
             "goal_mode_tasks": sum(1 for t in tasks if t.get("goal_mode")),
             "forced_skill_tasks": sum(1 for t in tasks if int(t.get("forced_skill_count") or 0) > 0),
             "model_override_tasks": sum(1 for t in tasks if t.get("model_override")),
-            "ready_unassigned": sum(1 for t in tasks if t.get("status") == "ready" and (not t.get("assignee") or t.get("assignee") == "unassigned")),
+            "ready_unassigned": sum(1 for t in tasks if t.get("status") == "ready" and not t.get("_assignee")),
         },
         "workers": workers[:12],
         "pressure": as_list(kanban.get("assignee_load"))[:12],
@@ -3524,7 +3569,7 @@ def task_actions(task: Dict[str, Any], who: str, now: float) -> List[Dict[str, A
             _action("reclaim", target, f"Stop {who}'s worker on {title}{' (' + stale + ')' if stale else ''} and put the task back to ready."),
             _action("reassign", target, f"Stop the current worker and give {title} to another agent."),
         ]
-    if status == "ready" and task.get("_assignee") in (None, "", "unassigned"):
+    if status == "ready" and not task.get("_assignee"):
         return [_action("assign", target, f"Give {title} to an agent so the dispatcher can run it.")]
     if status in ("ready", "todo", "triage", "review"):
         return [_action("reassign", target, f"Give {title} to another agent.")]
@@ -3642,7 +3687,7 @@ def build_needs_you(
         status = task.get("status")
         if status in CLOSED_KANBAN_STATUSES:
             continue
-        raw = str(task.get("_assignee") or "unassigned")
+        raw = task.get("_assignee")
         agent = agents.get(raw)
         who = agent["label"] if agent else "its agent"
         title = display_name(task["title"], task["id"], "Task")
@@ -3685,7 +3730,7 @@ def build_needs_you(
                 task.get("last_failure_error") or "Hermes keeps retrying it. Reassign it if this agent cannot do it.",
                 task.get("started_at") or task.get("created_at"), actions, "/kanban",
             ))
-        elif status == "ready" and raw == "unassigned":
+        elif status == "ready" and not raw:
             queue.append(_queue_item(
                 f"unassigned:{task['id']}", "unassigned", "warning", None,
                 f"{title} is ready but has no agent",
@@ -4980,6 +5025,80 @@ def routine_history(scan: Dict[str, Any], now: float) -> Dict[str, Any]:
     return {"days": days, "rows": rows, "omitted": len(jobs) - len(rows), "unreadable": missing}
 
 
+def pantheon_load(scan: Dict[str, Any]) -> Dict[str, Any]:
+    """Compare observed Kanban rows with explicit settings, never predict dispatch."""
+    kanban = scan["kanban"]
+    current = kanban["current"]
+    boards = kanban["boards"]
+    board = next((b for b in boards if b["slug"] == current), None)
+    if not board or board.get("state") != "ok" or board.get("error"):
+        return {"available": False}
+
+    # A profile can share a board with a different dispatcher. Do not borrow
+    # another home's config or turn dynamic Hermes defaults into fixed caps.
+    home = get_hermes_home()
+    try:
+        config = active_config() if home == kanban_root() else {}
+    except Exception as exc:
+        log_read_warning("Kanban limits unavailable", exc)
+        config = {}
+
+    def limit(key: str, minimum: int = 1) -> Optional[int]:
+        value = _cfg_value(config, "kanban", key)
+        return value if type(value) is int and value >= minimum else None
+
+    loads = {p["name"]: {"running": 0, "ready": 0, "blocked": 0} for p in scan["profiles"]}
+    # Only compare exact local folder names. Never resolve a path from a card
+    # or send the profile's full inventory to Desktop.
+    owners = {p["name"]: p["id"] for p in scan["profiles"]}
+    inventory = {}
+    for profile in scan["profiles"]:
+        for name in profile["_local_skills"]:
+            inventory.setdefault(name, []).append(profile["id"])
+    handoffs = []
+    running = 0
+    for task in kanban["_tasks"]:
+        if task["board"] != current:
+            continue
+        status = task["status"]
+        running += int(status == "running")
+        counts = loads.get(task["_assignee"])
+        if counts is not None and status in counts:
+            counts[status] += 1
+        if counts is None or status != "ready" or not task["_comparable"] or len(handoffs) >= 64:
+            continue
+        skills = list(dict.fromkeys(task["_skills"]))
+        if not skills or len(skills) > 24:
+            continue
+        matches = {}
+        for i, name in enumerate(skills):
+            for target in inventory.get(name, ()):
+                matches.setdefault(target, []).append(i)
+        source = owners[task["_assignee"]]
+        # Public profile numbers are reusable after a profile disappears.
+        key = json.dumps([current, task["id"], task["_assignee"], skills])
+        handoffs.append({
+            "ref": hashlib.blake2s(key.encode(), key=_PIN_SALT, digest_size=12).hexdigest(),
+            "source": source,
+            "title": task["title"] if EXPOSE_LOCAL_LABELS else None,
+            "skills": [_public_skill_label(s) if EXPOSE_LOCAL_LABELS else None for s in skills],
+            "matches": matches,
+        })
+    active = [b for b in boards if b["_selectable"] and b["db_exists"]]
+    complete = all(b.get("state") == "ok" and not b.get("error") for b in active)
+    return {
+        "available": True,
+        "board": board["name"],
+        "running": running,
+        "board_limit": limit("max_spawn", 0),
+        "host_running": sum(b["counts"]["running"] for b in active) if complete else None,
+        "host_limit": limit("max_in_progress"),
+        "profile_limit": limit("max_in_progress_per_profile"),
+        "loads": {p["id"]: loads[p["name"]] for p in scan["profiles"]},
+        "handoffs": handoffs,
+    }
+
+
 def overview_payload(scan: Dict[str, Any]) -> Dict[str, Any]:
     profile_labels = {p["name"]: p["label"] for p in scan["profiles"]}
     con = history_db()
@@ -4992,6 +5111,7 @@ def overview_payload(scan: Dict[str, Any]) -> Dict[str, Any]:
         "generated_at": now_iso(),
         "controls": controls_enabled(),
         "agents": scan["agents"],
+        "pantheon": pantheon_load(scan),
         "needs_you": scan["needs_you"],
         "routine_history": routine_history(scan, time.time()),
         # A new run may leave the incident queue before the delivery worker settles it.
@@ -5157,6 +5277,12 @@ def alert_report(now: Optional[float] = None, *, preview: bool = False) -> str:
 def artwork() -> Dict[str, str]:
     # Desktop loads the plugin from a blob, without a relative asset base.
     art = Path(__file__).parent / "dist" / "olympus.webp"
+    return {"webp": base64.b64encode(art.read_bytes()).decode("ascii")}
+
+
+@router.get("/pantheon-art")
+def pantheon_art() -> Dict[str, str]:
+    art = Path(__file__).parent / "dist" / "pantheon.webp"
     return {"webp": base64.b64encode(art.read_bytes()).decode("ascii")}
 
 

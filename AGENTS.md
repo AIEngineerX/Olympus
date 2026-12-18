@@ -64,6 +64,15 @@ Passing tests alone leaves usefulness unproven.
 - Use words for status, visible keyboard focus and restrained motion tied to
   recorded activity. Honor reduced motion. Keep controls usable on touch screens.
 
+## Hermes visual work
+
+For Pantheon, read [the feasibility notes](PANTHEON.md) and
+[design contract](DESIGN.md#pantheon--desktop-prototype). When available,
+use `hermes-visual-assets` for artwork and `hermes-desktop-verification`
+for native acceptance. Keep the SDK, active profile, read-only scope and
+privacy constraints visible in review. In a disposable home, disable
+gateway dispatch before seeding queued work. Verify the gateway log.
+
 ## Verify the change
 
 - Reproduce bugs through a public interface first. On unexpected failure,
