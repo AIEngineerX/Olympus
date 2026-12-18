@@ -33,6 +33,7 @@ const viewports = [
 const viewSections = {
   Agents: [
     [".olympus-header", "Olympus"],
+    [".olympus-crest", ""],
     [".olympus-census", ""],
     [".olympus-roster", ""],
   ],
@@ -275,6 +276,14 @@ async function inspectViewport(browser, viewport, sessionToken) {
   await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   await page.waitForSelector(".olympus-page", { timeout: 15000 });
   await page.waitForSelector(".olympus-views", { timeout: 15000 });
+  const crest = await page.locator(".olympus-brand svg").evaluate((svg) => {
+    const box = svg.getBBox();
+    const frame = svg.viewBox.baseVal;
+    const { width, height } = svg.getBoundingClientRect();
+    const clipped = box.x < frame.x || box.y < frame.y ||
+      box.x + box.width > frame.x + frame.width || box.y + box.height > frame.y + frame.height;
+    return { width, height, clipped, ink: box.width > 0 && box.height > 0 };
+  });
   const initial = await collectMetrics(page, viewSections.Agents);
   const views = {};
   for (const [label, sections] of Object.entries(viewSections)) {
@@ -285,7 +294,7 @@ async function inspectViewport(browser, viewport, sessionToken) {
   const relevantConsoleErrors = failedResponses.length
     ? consoleErrors
     : consoleErrors.filter((message) => !message.includes("Failed to load resource"));
-  return { viewport: viewport.name, consoleErrors: relevantConsoleErrors, failedResponses, ignoredFailedResponses, initial, views };
+  return { viewport: viewport.name, crest, consoleErrors: relevantConsoleErrors, failedResponses, ignoredFailedResponses, initial, views };
 }
 
 async function checkDashboard() {
@@ -305,6 +314,8 @@ async function checkDashboard() {
     const failures = [];
     for (const result of results) {
       const at = result.viewport;
+      const { width, height, clipped, ink } = result.crest;
+      if (!ink || clipped || width !== height || width < 40) failures.push(`${at}: crest geometry ${JSON.stringify(result.crest)}`);
       if (result.consoleErrors.length) failures.push(`${at}: console errors: ${result.consoleErrors.join(" | ")}`);
       if (result.failedResponses.length) failures.push(`${at}: failed responses ${JSON.stringify(result.failedResponses)}`);
       const labels = result.initial.views.map((item) => item.label);
@@ -323,6 +334,7 @@ async function checkDashboard() {
     }
     const compact = results.map((result) => ({
       viewport: result.viewport,
+      crest: result.crest,
       consoleErrors: result.consoleErrors,
       failedResponses: result.failedResponses,
       ignoredAuthResponses: result.ignoredFailedResponses.length,

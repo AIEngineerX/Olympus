@@ -145,12 +145,17 @@ test.describe("Floor", () => {
     expect(same).toBe("kept");
     await waitForRender(page, 4);
     await expect(page.locator('.olympus-floor-station[data-probe="kept"]')).toHaveCount(1);
-    // Idle, done and offline never animate; only the working pill dot, the running subagent dot and the waiting ring loop.
+    // A working agent has one continuous marker, including when it delegates.
     const looping = await page.locator(".olympus-floor *").evaluateAll((nodes) => nodes
       .filter((node) => getComputedStyle(node).animationName !== "none" && getComputedStyle(node).animationIterationCount === "infinite")
       .map((node) => node.className.baseVal === undefined ? node.className : node.className.baseVal));
-    expect(looping.every((cls) => /olympus-status-dot|olympus-floor-ring|olympus-floor-sat-dot/.test(cls))).toBe(true);
-    expect(looping.length).toBeGreaterThan(0);
+    const working = page.locator(".olympus-floor .olympus-status-working .olympus-status-dot");
+    expect(await working.count()).toBeGreaterThan(0);
+    expect(looping).toEqual(Array(await working.count()).fill("olympus-status-dot"));
+    for (const dot of await working.all()) {
+      const delegated = await dot.evaluate(node => node.closest(".olympus-floor-station").querySelector(".olympus-floor-sat-running") !== null);
+      await expect(dot).toHaveCSS("animation-duration", delegated ? "2.2s" : "1.2s");
+    }
     expect(errors).toEqual([]);
   });
 
@@ -219,6 +224,7 @@ test.describe("Floor", () => {
     const coder = page.locator('.olympus-floor-station[data-agent="profile:coder"]');
     await expect(coder.locator(".olympus-floor-sat")).toHaveCount(4);
     expect(await coder.locator(".olympus-floor-ring").evaluate((node) => getComputedStyle(node).animationName)).toBe("none");
+    await expect(page.locator(".olympus-status-working .olympus-status-dot").first()).toHaveCSS("animation-name", "none");
     expect(await coder.locator(".olympus-floor-sat-new").first().evaluate((node) => getComputedStyle(node).animationName)).toBe("none");
     expect(await coder.locator(".olympus-floor-pulse").evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).display))).not.toContain("block");
     await expect(coder.locator(".olympus-floor-calls")).toHaveText("5 calls in the last minute, 2 failed");

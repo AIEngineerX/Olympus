@@ -169,28 +169,16 @@
   }
 
   // ---------------------------------------------------------------------
-  // Identity: laurel mark, serif wordmark, one Greek-key hairline.
+  // Keep the laurel alongside the host's display face.
   // ---------------------------------------------------------------------
 
-  function Laurel() {
-    const leaf = (x, y, angle) => el("ellipse", { key: x + "," + y, cx: x, cy: y, rx: 1.3, ry: 2.6, transform: "rotate(" + angle + " " + x + " " + y + ")" });
-    return el("svg", { className: "olympus-laurel", viewBox: "0 0 24 24", width: 22, height: 22, "aria-hidden": "true", focusable: "false" },
-      el("path", { d: "M11 21C6.5 18.5 4.2 13.5 5.2 7.5M13 21c4.5-2.5 6.8-7.5 5.8-13.5", fill: "none", stroke: "currentColor", strokeWidth: 1.2, strokeLinecap: "round" }),
-      el("g", { fill: "none", stroke: "currentColor", strokeWidth: 1 },
-        leaf(5.6, 17, -50), leaf(4.3, 13, -25), leaf(4.4, 8.8, 0),
-        leaf(18.4, 17, 50), leaf(19.7, 13, 25), leaf(19.6, 8.8, 0)
-      )
-    );
-  }
-
-  function GreekKey() {
-    return el("svg", { className: "olympus-key", width: "100%", height: 8, "aria-hidden": "true", focusable: "false" },
-      el("defs", null,
-        el("pattern", { id: "olympus-key-unit", width: 12, height: 8, patternUnits: "userSpaceOnUse" },
-          el("path", { d: "M0 7.5H10.5V0.5H2.5V5H7.5V3M10.5 7.5H12", fill: "none", stroke: "currentColor", strokeWidth: 1 })
-        )
-      ),
-      el("rect", { width: "100%", height: 8, fill: "url(#olympus-key-unit)" })
+  function Crest() {
+    const branch = "M50 93C21 85 4 61 12 30C6 62 26 84 54 91L50 93ZM12 34C10 22 17 12 27 8C24 20 19 27 12 34ZM10 48C1 42 1 31 4 23C10 30 11 39 10 48ZM13 61C4 59 1 50 1 43C10 48 12 54 13 61ZM22 75C12 76 5 68 4 61C13 64 18 68 22 75ZM36 86C25 90 16 84 12 77C24 77 31 81 36 86ZM48 92C40 99 29 97 23 92C32 89 40 89 48 92ZM12 50C11 40 17 32 24 29C23 37 19 45 12 50ZM17 65C12 56 16 49 21 43C22 52 21 57 17 65ZM28 79C20 75 18 66 22 59C27 65 29 72 28 79ZM44 89C35 87 29 79 31 71C38 75 43 81 44 89Z";
+    return el("svg", { className: "olympus-crest", viewBox: "0 0 100 100", width: 52, height: 52, fill: "currentColor", "aria-hidden": "true", focusable: "false" },
+      el("path", { d: branch }),
+      el("path", { d: branch, transform: "translate(100 0) scale(-1 1)" }),
+      el("path", { d: "M23 57L48 18L57 33L63 27L78 56L63 39L57 45L48 28L36 50L48 40L43 51L25 61ZM39 61L51 43L63 61L51 55ZM32 66Q50 63 68 66Q50 74 32 66Z" }),
+      el("circle", { cx: 49, cy: 9, r: 4 })
     );
   }
 
@@ -211,8 +199,8 @@
     }, agent.avatar || String(agent.label || "?").slice(0, 1).toUpperCase());
   }
 
-  function StatusPill({ status, label }) {
-    return el("span", { className: "olympus-status olympus-status-" + (status || "unknown") },
+  function StatusPill({ status, label, delegated }) {
+    return el("span", { className: cx("olympus-status olympus-status-" + (status || "unknown"), delegated && "olympus-delegating") },
       el("span", { className: "olympus-status-dot", "aria-hidden": "true" }),
       label || "Not checked"
     );
@@ -467,7 +455,8 @@
   function census(summary, agents) {
     const parts = [plural(Number(summary.agents || 0), "agent")];
     parts.push(Number(summary.working || 0) + " working");
-    parts.push(Number(summary.need_you || 0) ? summary.need_you + " need you" : "none need you");
+    const count = Number(summary.need_you || 0);
+    if (count) parts.push(count === 1 ? "1 agent needs you" : count + " agents need you");
     const finished = asList(agents).reduce((sum, agent) => sum + Number((agent.runs_7d && agent.runs_7d.finished) || 0), 0);
     const succeeded = asList(agents).reduce((sum, agent) => sum + Number((agent.runs_7d && agent.runs_7d.succeeded) || 0), 0);
     if (finished) parts.push(percent(succeeded / finished) + " of runs succeeded this week");
@@ -490,7 +479,7 @@
     const chrome = data && !data.static && view !== "glance";
     return el("header", { className: "olympus-header" },
       el("div", { className: "olympus-brand" },
-        el(Laurel),
+        el(Crest),
         el("h1", { className: "olympus-wordmark" }, "Olympus")
       ),
       el("p", { className: "olympus-census", "aria-live": "polite" },
@@ -512,7 +501,11 @@
           "aria-pressed": popout.open ? "true" : "false",
           title: popout.open ? "Close the small window" : "Your agents in a small window that stays on top",
           onClick: popout.toggle
-        }, popout.open ? "Close popout" : "Pop out") : null
+        },
+          el("span", null, popout.open ? "Close popout" : "Pop out"),
+          el("svg", { viewBox: "0 0 20 20", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 1.6, "aria-hidden": "true" },
+            el("path", { d: popout.open ? "M4 4l12 12M16 4L4 16" : "M9 4H3v13h13v-6M10 10l7-7m-6 0h6v6" }))
+        ) : null
       )
     );
   }
@@ -531,15 +524,18 @@
     const actions = queueActions(item);
     const shown = compact ? actions.slice(0, 1) : actions;
     const subject = item.title;
-    const since = item.since ? elapsed(item.since, ctx.now) : null;
-    return el("li", { className: cx("olympus-queue-item", own && "olympus-queue-item-own") },
-      own ? null : el(Avatar, { agent: item.agent && ctx.agentById[item.agent.id] || item.agent }),
+    const incident = item.kind === "cron_failed" && item.failure_label && item.job_label;
+    const since = item.since ? (item.kind === "cron_failed" ? ago(item.since, ctx.now) : elapsed(item.since, ctx.now)) : null;
+    return el("li", { className: cx("olympus-queue-item", own && "olympus-queue-item-own", incident && "olympus-incident") },
+      own || incident ? null : el(Avatar, { agent: item.agent && ctx.agentById[item.agent.id] || item.agent }),
       el("div", { className: "olympus-queue-text" },
+        incident ? el("span", { className: "olympus-incident-stage" }, item.failure_label,
+          since ? el("span", { className: "olympus-muted" }, " · " + since) : null) : null,
         el("p", { className: "olympus-queue-title" },
           own ? null : item.agent ? el("button", { type: "button", className: "olympus-agent-link", onClick: () => ctx.openAgent(item.agent.id) }, item.agent.label) : el("span", { className: "olympus-queue-scope" }, "All agents"),
-          el("span", null, subject)
+          el("span", null, incident ? (own ? "" : "· ") + item.job_label : subject)
         ),
-        el("p", { className: "olympus-queue-detail" }, [item.detail, since].filter(Boolean).join(" · ")),
+        el("p", { className: "olympus-queue-detail" }, incident ? item.detail : [item.detail, since].filter(Boolean).join(" · ")),
         compact ? null : el(SessionLinks, { targets: item.targets })
       ),
       el("div", { className: "olympus-queue-actions" },
@@ -551,10 +547,11 @@
           agents: ctx.agents,
           controls: ctx.controls,
           onDone: ctx.onActionDone,
-          primary: idx === 0
+          primary: idx === 0 && action.id !== "fix"
         })),
         !shown.length || !ctx.controls && shown.every((action) => action.id !== "fix")
-          ? el("a", { className: "olympus-link", href: routeLink(item.link) }, item.link_label || routeLabel(item.link))
+          ? el("a", { className: item.link === "/cron" ? "olympus-cron-link" : "olympus-link", href: routeLink(item.link) },
+            item.link_label || routeLabel(item.link), incident ? el("span", { "aria-hidden": "true" }, "→") : null)
           : null
       )
     );
@@ -562,15 +559,26 @@
 
   function NeedsYouBanner({ queue, ctx }) {
     const [expanded, setExpanded] = useState(false);
-    const items = asList(queue);
-    if (!items.length) return null;
+    const items = [];
+    const advice = [];
+    for (const item of asList(queue)) {
+      if (item.kind === "finding" && item.severity !== "critical") advice.push(item);
+      else items.push(item);
+    }
+    if (!items.length && !advice.length) return null;
     const shown = expanded ? items : items.slice(0, BANNER_ITEMS);
     const more = items.length - BANNER_ITEMS;
-    return el("section", { className: "olympus-banner", "aria-labelledby": "olympus-banner-title" },
-      el("h2", { id: "olympus-banner-title" }, "Needs you", el("span", { className: "olympus-count" }, String(items.length))),
-      el("ol", { className: "olympus-queue" }, shown.map((item) => el(QueueItem, { key: item.key, item, ctx, compact: true }))),
-      more > 0 ? el("button", { type: "button", className: "olympus-link-button", "aria-expanded": expanded ? "true" : "false", onClick: () => setExpanded(!expanded) },
-        expanded ? "Show the top " + BANNER_ITEMS : "+" + more + " more") : null
+    return el(React.Fragment, null,
+      items.length ? el("section", { className: "olympus-banner", "aria-labelledby": "olympus-banner-title" },
+        el("h2", { id: "olympus-banner-title" }, "Needs you", el("span", { className: "olympus-count" }, String(items.length))),
+        el("ol", { className: "olympus-queue" }, shown.map((item) => el(QueueItem, { key: item.key, item, ctx, compact: true }))),
+        more > 0 ? el("button", { type: "button", className: "olympus-link-button", "aria-expanded": expanded ? "true" : "false", onClick: () => setExpanded(!expanded) },
+          expanded ? "Show the top " + BANNER_ITEMS : "+" + more + " more") : null
+      ) : null,
+      advice.length ? el("details", { className: "olympus-advice" },
+        el("summary", null, el("span", null, "Advice"), el("small", null, advice.length > 1 ? plural(advice.length, "recommendation") : advice[0].title)),
+        el("ul", { className: "olympus-queue" }, advice.map((item) => el(QueueItem, { key: item.key, item, ctx })))
+      ) : null
     );
   }
 
@@ -589,7 +597,6 @@
     if (!current) return el("span", { className: "olympus-muted" }, "Nothing running");
     const when = current.since ? (current.kind === "waiting" ? "waiting " : "") + elapsed(current.since, now) : null;
     return el("span", { className: "olympus-now" },
-      agent.live ? el("span", { className: "olympus-live-dot", "aria-hidden": "true" }) : null,
       el("span", { className: "olympus-now-label" }, current.label),
       el("small", null, [current.tool ? "using " + current.tool + " " + ago(current.tool_at, now) : null, when].filter(Boolean).join(" · ") || null)
     );
@@ -665,7 +672,7 @@
                 el("small", null, agent.role || ROLE_TEXT[agent.role_state] || (agent.dashboard_home ? "This dashboard's profile" : ""))
               )
             ),
-            el("td", { "data-label": "Status" }, el(StatusPill, { status: agent.status, label: agent.status_label })),
+            el("td", { "data-label": "Status" }, el(StatusPill, { status: agent.status, label: agent.status_label, delegated: agent.helpers && agent.helpers.subagents > 0 })),
             el("td", { className: "olympus-cell-now", "data-label": "Now" }, el(NowCell, { agent, now: ctx.now })),
             el("td", { "data-label": "Helpers" }, el(Helpers, { helpers: agent.helpers })),
             el("td", { "data-label": "Last active" }, agent.last_active_at ? ago(agent.last_active_at, ctx.now) : el("span", { className: "olympus-muted" }, "Never")),
@@ -752,7 +759,9 @@
           job.last_run_at ? "last ran " + ago(job.last_run_at, now) : "never ran",
           job.no_agent ? "no model" : null
         ].filter(Boolean).join(" · ")),
-        job.state === "error" ? el("small", { className: "olympus-error-text" }, job.last_error || "Last run failed") : null
+        job.state === "error" ? el("small", { className: "olympus-error-text" },
+          job.last_status === "delivery_failed" ? "Delivery failed. " : "",
+          job.last_error || "Open Cron to check the job details.") : null
       )
     );
   }
@@ -1536,7 +1545,8 @@
       el("header", { className: "olympus-lane-head" },
         el(Avatar, { agent }),
         el("button", { type: "button", className: "olympus-link-button olympus-lane-name", onClick: () => ctx.openAgent(agent.id) }, agent.label),
-        agent.status ? el(StatusPill, { status: agent.status, label: agent.status_label }) : null
+        agent.status ? el(StatusPill, { status: agent.status, label: agent.status_label,
+          delegated: asList(lane.runs).some((run) => asList(run.children).some((child) => child.status === "running")) }) : null
       ),
       el("ol", { className: "olympus-lane-runs" }, asList(lane.runs).map((run) => el(RunRow, { key: run.ref, run, now: ctx.now, readAt, freshRefs, settled, onOpen: ctx.openRun })))
     );
@@ -1587,7 +1597,11 @@
             setState((prev) => ({ ...prev, live: next, error: null, freshRefs: fresh }));
             window.requestAnimationFrame(() => { if (alive) setState((prev) => (prev.settled ? prev : { ...prev, settled: true })); });
           })
-          .catch((err) => { if (alive) setState((prev) => ({ ...prev, error: toErrorMessage(err) })); })
+          .catch((err) => {
+            if (!alive) return;
+            seen.current = null;
+            setState((prev) => ({ ...prev, error: toErrorMessage(err), settled: false, freshRefs: new Set() }));
+          })
           .finally(() => { if (alive) timer = window.setTimeout(load, LIVE_REFRESH_MS); });
       }
       load();
@@ -2073,7 +2087,8 @@
     st.root.dataset.status = row.status;
     st.root.setAttribute("aria-label", row.label + ": " + row.state);
     st.node.setAttribute("aria-label", "Open " + row.label);
-    st.pill.className = "olympus-status olympus-status-" + row.status;
+    st.pill.className = cx("olympus-status olympus-status-" + row.status,
+      row.sats.some((sat) => sat.status === "running") && "olympus-delegating");
     setText(st.state, row.state);
     setText(st.name, row.label);
     setText(st.text, row.text);
@@ -2116,7 +2131,7 @@
     });
     // One pulse per tool call Hermes recorded since the last read.
     const keys = new Set(row.ticks.map(tickKey));
-    if (live && st.ticks) spawnPulses(st, row.ticks.filter((tick) => !st.ticks.has(tickKey(tick))));
+    if (live && st.ticks && !st.root.ownerDocument.hidden) spawnPulses(st, row.ticks.filter((tick) => !st.ticks.has(tickKey(tick))));
     st.ticks = keys;
   }
 
@@ -2236,7 +2251,11 @@
   function FloorView({ ctx, data, live }) {
     const host = useRef(null);
     const opts = { onOpenAgent: ctx.openAgent, onOpenRun: ctx.openRun, compact: false };
-    useEffect(() => { renderFloor(host.current, floorModel(data, live.live, ctx.now, false), opts); }, [data, live.live]);
+    useEffect(() => {
+      const model = floorModel(data, live.live, ctx.now, false);
+      if (live.error) model.hasLive = false;
+      renderFloor(host.current, model, opts);
+    }, [data, live.live, live.error]);
     useEffect(() => { tickFloor(host.current, floorModel(data, live.live, ctx.now, false)); }, [ctx.now]);
     // React clears the ref before this cleanup runs, so the node is taken
     // while it is still mounted.
@@ -2308,8 +2327,11 @@
   // in the Olympus tab) or the floor. The list is rebuilt on every read;
   // the floor keeps its DOM between reads so only what changed moves.
   function renderGlance(host, model, onOpen, glance, floor) {
+    host.classList.toggle("olympus-stale", Boolean(glance.error));
+    if (glance.error) floor.model.hasLive = false;
     const make = domMaker(host.ownerDocument);
     const mode = glance.mode === "floor" ? "floor" : "list";
+    if (glance.error) model.census = "Live updates unavailable · " + model.census;
     const previous = host.querySelector(".olympus-glance");
     if (previous && previous.dataset.mode === "floor" && mode === "floor") {
       setText(previous.querySelector(".olympus-glance-census"), model.census);
@@ -2427,7 +2449,7 @@
       if (!win.current || !data) return;
       if (data.static) win.current.close();
       else renderGlance(host(), glanceModel(data, now), onOpen, glance, floor());
-    }, [data, glance.live, glance.mode]);
+    }, [data, glance.live, glance.mode, glance.error]);
     useEffect(() => {
       if (win.current && data && !data.static) tickGlance(host(), glanceModel(data, now), floor());
     }, [now]);
@@ -2472,7 +2494,7 @@
   function GlanceView({ data, now, onOpen, glance, onOpenRun }) {
     const host = useRef(null);
     const floor = () => ({ model: floorModel(data, glance.live, now, true), onOpenRun });
-    useEffect(() => { renderGlance(host.current, glanceModel(data, now), onOpen, glance, floor()); }, [data, glance.live, glance.mode]);
+    useEffect(() => { renderGlance(host.current, glanceModel(data, now), onOpen, glance, floor()); }, [data, glance.live, glance.mode, glance.error]);
     useEffect(() => { tickGlance(host.current, glanceModel(data, now), floor()); }, [now]);
     useEffect(() => {
       const node = host.current;
@@ -2505,6 +2527,13 @@
     const [detailError, setDetailError] = useState(null);
     const [sort, setSort] = useState("status");
     const [notice, setNotice] = useState(null);
+    const [recovered, setRecovered] = useState([]);
+    const previousQueue = useRef([]);
+    useEffect(() => {
+      if (!recovered.length) return;
+      const timer = window.setTimeout(() => setRecovered([]), NOTICE_MS);
+      return () => window.clearTimeout(timer);
+    }, [recovered]);
     const noticeTimer = useRef(null);
     const now = useNow(1000);
     // One request at a time: the next poll is scheduled only after the
@@ -2547,6 +2576,13 @@
         .then((next) => {
           if (!mounted.current) return;
           const received = clock();
+          setRecovered(previousQueue.current.flatMap((item) => {
+            const run = next.cron_successes?.[item.key];
+            if (!run) return [];
+            const newer = Date.parse(run.at) > Date.parse(item.pending_run_at || item.silent_run_at || item.since);
+            return newer || run.at === item.pending_run_at ? [{ key: item.key, label: run.label }] : [];
+          }));
+          previousQueue.current = asList(next.needs_you);
           setData(next);
           setError(null);
           window.requestAnimationFrame(() => {
@@ -2556,7 +2592,11 @@
           return loadDetail(selectedRef.current);
         })
         .catch((err) => loadStaticRoster(toErrorMessage(err)).then((fallback) => {
-          if (mounted.current) setData(fallback);
+          if (mounted.current) {
+            previousQueue.current = [];
+            setRecovered([]);
+            setData(fallback);
+          }
         }).catch((fallbackErr) => {
           if (mounted.current) setError(toErrorMessage(fallbackErr));
         }))
@@ -2736,7 +2776,7 @@
 
     const floorShown = glanceMode === "floor" && (popoutOpen || view === "glance");
     const livePoll = useLivePoll(Boolean(data && !data.static) && (view === "live" || view === "floor" || floorShown));
-    const glance = { mode: glanceMode, onMode: changeGlanceMode, live: livePoll.live, onOpenRun: openRunFromPopout };
+    const glance = { mode: glanceMode, onMode: changeGlanceMode, live: livePoll.live, error: glanceMode === "floor" && livePoll.error, onOpenRun: openRunFromPopout };
     const popout = usePopout(data, now, openFromPopout, glance, setPopoutOpen);
 
     const agents = asList(data && data.agents && data.agents.agents);
@@ -2765,6 +2805,8 @@
     else if (view === "glance") body = el(GlanceView, { data, now, onOpen: openFromGlance, glance, onOpenRun: openRunFromGlance });
     else if (view === "performance") body = el(PerformanceView, { ctx, days, onDays: changeDays, selected, onSelect: selectPerformance, runRef, onRun: showRun, day, onDay: pickDay });
     else body = el(React.Fragment, null,
+      recovered.length ? el("div", { className: "olympus-recovery", role: "status" },
+        recovered.map((item) => el("p", { key: item.key }, item.label + " · New run succeeded"))) : null,
       el(NeedsYouBanner, { queue: data.needs_you, ctx }),
       el("div", { className: cx("olympus-workspace", open && "olympus-workspace-split") },
         el("div", { className: "olympus-roster-wrap" },
@@ -2776,9 +2818,8 @@
       )
     );
 
-    return el("div", { className: "olympus-page" },
+    return el("div", { className: cx("olympus-page", (view === "live" || view === "floor") && livePoll.error && "olympus-stale") },
       el(Header, { data, view, onView: changeView, loading, now, popout }),
-      el(GreekKey),
       el("p", { className: cx("olympus-notice", notice && "olympus-notice-shown"), role: "status" }, notice || ""),
       body
     );

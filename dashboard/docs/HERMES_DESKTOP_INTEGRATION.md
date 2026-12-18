@@ -25,8 +25,11 @@ to the same backend (`dashboard/plugin_api.py`).
 
 ## What the page shows today
 
-The findings that need you (sessions open in Desktop; "I fixed this"), fix
-tracking, cron spend and backlog triage. No controls.
+The operational queue comes first. Open Routines uses `nav.cron` to reach
+the Hermes list. Expand Advice for setup recommendations, session links and
+fix tracking. Spend and backlog triage follow. The plugin never changes
+scheduled jobs. A newer, confirmed successful run can show a short recovery
+notice. That message describes execution and makes no claim of delivery.
 
 ## Next
 

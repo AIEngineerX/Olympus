@@ -1707,7 +1707,7 @@ def _cron_rows(
         enabled = bool(job.get("enabled", True)) and stored not in ("paused", "completed", "error") and not job.get("paused_at")
         error = job.get("last_error") or job.get("last_delivery_error")
         state = "completed" if completed else ("scheduled" if enabled else "paused")
-        if error or last_status == "error" or stored == "error":
+        if error or last_status in ("error", "delivery_failed") or stored == "error":
             state = "error"
         tools_failed = None if state == "error" else tool_failures.get(str(job.get("id")))
         last_error = public_error(error)
@@ -1731,6 +1731,14 @@ def _cron_rows(
             "last_run_at": ts_to_iso(job.get("last_run_at")),
             "last_status": last_status,
             "last_error": last_error,
+            # Hermes keeps the previous send error until a later delivery finishes.
+            "_prior_delivery_error": bool(
+                job.get("last_delivery_error") and not job.get("last_error")
+                and (last_status == "delivery_queued" or (last_status == "ok" and job.get("last_run_silent")))
+            ),
+            "_confirmed_success": last_status == "ok" and state != "error" and not any(
+                job.get(k) for k in ("last_run_silent", "last_delivery_queued", "last_delivery_unverified", "last_delivery_reached_none")
+            ),
             "tools_failed": bool(tools_failed),
             "profile": public_name,
             "_profile": raw_profile,
@@ -2255,7 +2263,7 @@ def collect_health(profiles: List[Dict[str, Any]], cron: List[Dict[str, Any]]) -
     status = "error" if failed_cron else ("warning" if recent_errors or not gateway_running else "ok")
     if failed_cron:
         status_label = "Needs action"
-        summary = f"{len(failed_cron)} scheduled job(s) report errors."
+        summary = "1 scheduled job reports an error." if len(failed_cron) == 1 else f"{len(failed_cron)} scheduled jobs report errors."
     elif recent_errors:
         status_label = "Needs review"
         summary = "Log tail contains failure terms. Inspect logs."
@@ -2272,6 +2280,7 @@ def collect_health(profiles: List[Dict[str, Any]], cron: List[Dict[str, Any]]) -
         "gateway_running": gateway_running,
         "recent_error_terms": recent_errors[:5],
         "log_scan_window": "last 8KB per log file",
+        "cron_count": len(cron),
         "failed_cron_count": len(failed_cron),
         "agent_log_mtime": ts_to_iso(agent_log.stat().st_mtime) if agent_log.exists() else None,
         "gateway_log_mtime": ts_to_iso(gateway_log.stat().st_mtime) if gateway_log.exists() else None,
@@ -3646,12 +3655,44 @@ def build_needs_you(
         for job in jobs:
             label = display_name(job["label"], job["id"], "Job")
             if job.get("state") == "error":
-                queue.append(_queue_item(
+                run_marker = None
+                detail = job.get("last_error")
+                if not EXPOSE_LOCAL_LABELS and detail == public_error("error"):
+                    detail = None
+                if job.get("schedule_error"):
+                    failure = "Scheduling error"
+                    title = f"{label} has a scheduling error"
+                    guidance = "Check the schedule and next run in Cron."
+                elif job.get("last_status") == "delivery_failed":
+                    failure = "Delivery failed"
+                    title = f"{label} ran successfully, but delivery failed"
+                    guidance = "The job ran successfully. Check its destination before running it again."
+                elif job.get("_prior_delivery_error"):
+                    pending = job["last_status"] == "delivery_queued"
+                    run_marker = "pending_run_at" if pending else "silent_run_at"
+                    failure = "Delivery pending" if pending else "Previous delivery failed"
+                    title = f"{label}: the previous delivery failed"
+                    detail = None
+                    guidance = ("The previous delivery failed. Wait for the queued delivery before retrying."
+                                if pending else "The latest run was silent. Check the destination in Cron.")
+                elif job.get("tools_failed"):
+                    failure = "Tool calls failed"
+                    title = f"{label} ran, but every tool call failed"
+                    guidance = "Review the tool calls in Cron."
+                else:
+                    failure = "Run failed"
+                    title = f"{label} failed on its last run"
+                    guidance = "Check the last run in Cron."
+                incident = _queue_item(
                     f"cron_failed:{job['id']}", "cron_failed", "critical", agent,
-                    f"{label} ran, but every tool call failed" if job.get("tools_failed") else f"{label} failed on its last run",
-                    job.get("last_error") or "Its last run reported an error.",
+                    title, detail or guidance,
                     job.get("last_run_at"), [], "/cron",
-                ))
+                )
+                incident.update(job_label=label, failure_label=failure)
+                if run_marker:
+                    incident["since"] = None  # The last run time is not the prior failure time.
+                    incident[run_marker] = job.get("last_run_at")
+                queue.append(incident)
                 continue
             due = parse_iso_ts(job.get("next_run_at"))
             if job.get("enabled") and due is not None and now - due > CRON_OVERDUE_SECONDS and raw not in offline:
@@ -4841,6 +4882,7 @@ def build_fix_tracking(con: sqlite3.Connection, tuning: Dict[str, Any], now: Opt
 
 
 def overview_payload(scan: Dict[str, Any]) -> Dict[str, Any]:
+    profile_labels = {p["name"]: p["label"] for p in scan["profiles"]}
     con = history_db()
     try:
         record_snapshot(con, snapshot_values(scan))
@@ -4852,6 +4894,15 @@ def overview_payload(scan: Dict[str, Any]) -> Dict[str, Any]:
         "controls": controls_enabled(),
         "agents": scan["agents"],
         "needs_you": scan["needs_you"],
+        "cron_successes": {
+            f"cron_failed:{job['id']}": {
+                "at": job["last_run_at"],
+                "label": " · ".join(filter(None, (
+                    profile_labels.get(cron_profile(job)), display_name(job["label"], job["id"], "Job"),
+                ))),
+            }
+            for job in scan["cron"] if job.get("_confirmed_success") and job.get("last_run_at")
+        },
         "health": scan["health"],
         "tuning": strip_internal(scan["tuning"]),
         "cost_attribution": scan["cost_attribution"],

@@ -84,6 +84,45 @@ class HermesCronContract(unittest.TestCase):
                 self.assertEqual(rows[completed]["actions"], [])
                 denied(completed)
 
+            jobs.mark_job_run(job_id, True, delivery_error="Local destination unavailable")
+            with self.subTest("successful execution and failed delivery are distinct"):
+                self.assertEqual(jobs.get_job(job_id)["last_status"], "delivery_failed")
+                detail = plugin_api.agent("profile:default")
+                failed, = [item for item in detail["needs_you"] if item["kind"] == "cron_failed"]
+                self.assertIn("delivery failed", failed["title"])
+                self.assertEqual(failed["failure_label"], "Delivery failed")
+                self.assertEqual(failed["job_label"], failed["title"].split(" ran successfully")[0])
+                self.assertNotIn("Local destination unavailable", failed["detail"])
+                self.assertEqual(failed["link"], "/cron")
+                self.assertEqual(failed["actions"], [])
+                denied(first)
+
+            for status, label in (("ok", "Previous delivery failed"), ("delivery_queued", "Delivery pending")):
+                with self.subTest(status=status):
+                    jobs.mark_job_run(job_id, True, silent=status == "ok", status=status)
+                    self.assertEqual(jobs.get_job(job_id)["last_status"], status)
+                    overview = plugin_api.overview()
+                    self.assertNotIn(failed["key"], overview["cron_successes"])
+                    incident, = [item for item in overview["needs_you"] if item["key"] == failed["key"]]
+                    self.assertEqual(incident["failure_label"], label)
+                    self.assertIn("previous delivery failed", incident["title"])
+                    self.assertIsNone(incident["since"])
+                    if status == "delivery_queued":
+                        self.assertEqual(incident["pending_run_at"], inspect()[first]["last_run_at"])
+
+            with self.subTest("only a successful run can clear the incident"):
+                self.assertNotIn(failed["key"], plugin_api.overview()["cron_successes"])
+                jobs.pause_job(job_id)
+                self.assertNotIn(failed["key"], plugin_api.overview()["cron_successes"])
+                jobs.resume_job(job_id)
+                jobs.mark_job_run(job_id, True)
+                overview = plugin_api.overview()
+                recovery = overview["cron_successes"][failed["key"]]
+                self.assertEqual(recovery["at"], inspect()[first]["last_run_at"])
+                self.assertEqual(recovery["label"], "Default · " + failed["job_label"])
+                self.assertNotIn(failed["key"], {item["key"] for item in overview["needs_you"]})
+                self.assertEqual(overview["health"]["cron_count"], 2)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
