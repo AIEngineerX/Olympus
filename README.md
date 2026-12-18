@@ -10,7 +10,9 @@ See which [Hermes](https://github.com/NousResearch/hermes-agent) agent needs you
 
 Use **Hermes Agent 0.21.7 or newer**. Run `hermes plugins list` to check your installed Olympus version. No frontend build is required.
 
-> **Upgrading from 2.1.1?** [Disable controls](#controls-and-privacy) and close old tabs first. A copied job ID can target the wrong profile on 2.1.1. Keep controls off until you reload the gateway and dashboard and verify the new version.
+> **Keep controls off on Olympus 2.1.1.** The catalog still installs this version. [Set `controls: false`](#controls-and-privacy) before installing from the catalog or upgrading from 2.1.1. Close old Olympus tabs. A copied job ID can target the wrong profile on 2.1.1.
+>
+> Before turning controls back on, upgrade Olympus, reload the gateway and dashboard, and confirm that `hermes plugins list` shows **2.2.0 or newer**.
 
 For a fresh install from the repository’s default branch, run
 
@@ -20,7 +22,9 @@ hermes plugins enable olympus
 hermes plugins list
 ```
 
-For the reviewed catalog package, use `hermes plugins install olympus` as the first command. The catalog still points to **2.1.1**, which lacks the history view and safety changes below.
+For a fresh catalog install, use `hermes plugins install olympus` as the first command. Keep controls disabled on 2.1.1.
+
+**Already installed?** Use `hermes plugins update olympus`. Catalog installs follow the reviewed version, so wait for the catalog to list 2.2.0 or newer before upgrading through it. Unpinned Git installs follow their tracked branch.
 
 - **Hermes Desktop** — Enable Olympus in **Hermes Market → Plugins → Installed**. Older builds may show **Capabilities → Plugins**. Check that the gateway has reloaded after an upgrade. Closing the window can leave it running.
 - **Legacy web dashboard** — Run `hermes dashboard` and open [Olympus on localhost](http://127.0.0.1:9119/olympus). If you see only a basic roster, check that the plugin is enabled and restart the dashboard. [Backend troubleshooting](dashboard/docs/HERMES_BACKEND_PLUGIN_COMPATIBILITY.md)
@@ -74,7 +78,7 @@ Alerts rely on the Hermes scheduler. A stopped scheduler cannot report its own o
 
 Olympus reads local Hermes stores across profiles, including sessions and messages in `state.db`, cron jobs, read-only execution ledgers, run output and usage records, Kanban databases, gateway state, profile and configuration files, skills and hub metadata, log tails and live delegation transcripts. It saves history, fixes, the action log and alert state in `$HERMES_HOME/plugin-data/olympus/`. Installing alerts also writes `$HERMES_HOME/scripts/olympus_alerts.py`.
 
-Olympus makes no third-party network calls and stores no credentials. It asks Hermes which messaging platforms are configured without opening profile `.env` files. The [private API warning](SECURITY.md#gateway-detection) covers this lookup. Without it, Olympus can miss offline gateways configured only through environment variables.
+Olympus makes no third-party network calls and stores no credentials. It asks Hermes which messaging platforms are configured without opening profile `.env` files. The [private API warning](SECURITY.md#gateway-detection) covers this lookup. Without the helper, the list can omit platforms configured only through environment variables. Gateway status and outage alerts are checked separately.
 
 A finished Kanban worker can appear active for up to ten minutes while its session remains open. Its current tool may be unavailable. Check the task in Hermes before intervening.
 

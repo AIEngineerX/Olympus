@@ -45,14 +45,16 @@ Hermes 1.0.7 flags `hermes_cli.profile_channels.channel_platforms_configured`
 as private during validation. Olympus asks it for the names of messaging
 platforms configured for each profile, even when its gateway is offline.
 The [public plugin API](https://hermesagent.com/docs/developer-guide/plugins/public-api)
-does not expose the same per-profile lookup. Live gateway status alone
-cannot identify an offline profile configured only through its environment.
+does not expose the same per-profile lookup.
 
-If the helper is missing, Olympus still detects platforms explicitly enabled
-in configuration. An empty list then cannot rule out an offline gateway.
-Check the affected profile in Hermes. Recheck this warning on host upgrades
-and switch to a public lookup when it covers offline profiles without
-returning credentials.
+Without the helper, Olympus lists only recognized platforms explicitly
+enabled in configuration. Platforms configured solely through environment
+variables can disappear from the list. Check the profile in Hermes if a
+platform is missing.
+
+Gateway status and outage alerts work independently of this list. Olympus
+checks the gateway process and shared gateway state, then looks for scheduled
+jobs or ready tasks waiting on the gateway before raising an alert.
 
 ## Local label opt-in
 
