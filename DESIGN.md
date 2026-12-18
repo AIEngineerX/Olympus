@@ -148,10 +148,15 @@ the inspector sitting beside the roster.
   on phones. The two hosts load separate entry points. Keep their SVG
   paths identical and check the bounds with `npm run test:live`.
 - Use a plain hairline under the header in `--color-border`.
-- **Agent emblems** use solid silhouettes cut from the host foreground. The
-  public profile order selects the same mark across both hosts. The eight
-  designs repeat on larger teams. Never use a mark to infer a role or to
-  address an action. Keep names or numbered private labels alongside them.
+- **Artwork** follows the [Desktop design system](https://github.com/NousResearch/hermes-agent/blob/364f6582025d4c9c85690e1030924699f175b02d/apps/desktop/DESIGN.md#artwork).
+  Leave the window background to Hermes. Use the original 3:1 summit engraving
+  in the header at wide sizes only. Use the active foreground as ink.
+- **Agent portraits** use the SDK AgentOrb on Desktop. Resolve saved artwork
+  only for visible labels on the active connection. Private rows override the
+  image, color, index and inversion. Older SDKs keep silhouette marks.
+  The dashboard uses eight original engravings on a 4 by 2 sheet with the
+  Hermes lightening blend and high-contrast mask colors. They repeat after
+  eight agents. Always keep the label and status word beside the portrait.
 - **History** pairs a seven-day grid with a keyboard-accessible attempt list.
   Distinguish execution and delivery in text. Animate only the selected
   detail opening, for 180 ms when motion is allowed.

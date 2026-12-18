@@ -1,11 +1,13 @@
-const path = require("path");
-const { pathToFileURL } = require("url");
 const { expect, test } = require("@playwright/test");
+const { serveDashboard } = require("./dashboard-server");
 
-const fixtureBaseUrl = pathToFileURL(path.join(__dirname, "../fixtures/olympus-fixture.html")).href;
+let dashboard;
+test.beforeAll(async () => { dashboard = await serveDashboard(); });
+test.afterAll(async () => { await dashboard.close(); });
+
 
 function fixtureUrl(params) {
-  return `${fixtureBaseUrl}?${new URLSearchParams(params).toString()}`;
+  return `${dashboard.url}?${new URLSearchParams(params).toString()}`;
 }
 
 async function openPage(page, params, size = { width: 1440, height: 900 }) {

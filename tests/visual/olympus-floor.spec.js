@@ -2,43 +2,16 @@
 // what Hermes recorded. These tests are the anti-slop contract from
 // docs/superpowers/plans/2026-10-31-floor-view.md: nothing moves without a
 // record behind it, nothing moves when nothing changed, flat styling,
-// readable labels, stable places, reduced motion, a cheap frame. The
-// popout in floor mode needs Document Picture-in-Picture, so that test
-// serves the fixture from localhost as the glance spec does.
-const fs = require("fs");
-const http = require("http");
-const path = require("path");
-const { pathToFileURL } = require("url");
+// readable labels, stable places, reduced motion, a cheap frame.
 const { expect, test } = require("@playwright/test");
+const { serveDashboard } = require("./dashboard-server");
 
-const ROOT = path.join(__dirname, "../..");
-const FIXTURE = "/tests/fixtures/olympus-fixture.html";
-const fixtureBaseUrl = pathToFileURL(path.join(ROOT, FIXTURE)).href;
+let dashboard;
+test.beforeAll(async () => { dashboard = await serveDashboard(); });
+test.afterAll(async () => { await dashboard.close(); });
+
 const DESKTOP = { width: 1280, height: 720 };
 const MOBILE = { width: 390, height: 844 };
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml" };
-
-let server;
-let origin;
-
-test.beforeAll(async () => {
-  server = http.createServer((req, res) => {
-    const file = path.join(ROOT, decodeURIComponent(new URL(req.url, "http://x").pathname));
-    if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-      res.writeHead(404);
-      res.end();
-      return;
-    }
-    res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" });
-    fs.createReadStream(file).pipe(res);
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  origin = `http://127.0.0.1:${server.address().port}`;
-});
-
-test.afterAll(async () => {
-  await new Promise((resolve) => server.close(resolve));
-});
 
 function watch(page) {
   const errors = [];
@@ -47,10 +20,10 @@ function watch(page) {
   return errors;
 }
 
-async function openFloor(page, params, size, base) {
+async function openFloor(page, params, size) {
   await page.setViewportSize(size);
   const errors = watch(page);
-  await page.goto(`${base || fixtureBaseUrl}?${new URLSearchParams(Object.assign({ state: "noisy", view: "floor" }, params)).toString()}`);
+  await page.goto(`${dashboard.url}?${new URLSearchParams(Object.assign({ state: "noisy", view: "floor" }, params)).toString()}`);
   await page.locator(".olympus-floor-station").first().waitFor();
   return errors;
 }
@@ -200,8 +173,7 @@ test.describe("Floor", () => {
   });
 
   test("flat: no shadow, filter, gradient or blur anywhere on the floor, and colour only for attention", async ({ page }) => {
-    // Stylesheet rules are readable only same-origin, so this one runs over localhost.
-    await openFloor(page, {}, DESKTOP, origin + FIXTURE);
+    await openFloor(page, {}, DESKTOP);
     await page.waitForLoadState("load");
     const rules = await page.evaluate(floorRules);
     expect(rules.length).toBeGreaterThan(20);
@@ -258,7 +230,7 @@ test.describe("Floor in the popout", () => {
   test("the popout switches to the floor, keeps it between reads, and a subagent there opens its run in the tab", async ({ page, context }) => {
     await page.setViewportSize(DESKTOP);
     const errors = watch(page);
-    await page.goto(`${origin}${FIXTURE}?${new URLSearchParams({ state: "noisy", view: "live", grow: "1" }).toString()}`);
+    await page.goto(`${dashboard.url}?${new URLSearchParams({ state: "noisy", view: "live", grow: "1" }).toString()}`);
     await page.locator(".olympus-popout").waitFor();
     const opened = context.waitForEvent("page");
     await page.locator(".olympus-popout").click();
@@ -280,7 +252,7 @@ test.describe("Floor in the popout", () => {
     await expect(popout.locator(".olympus-glance-census")).toHaveText(/\d+ need you · \d+ working · \d+ agents/);
     const overflow = await popout.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBe(0);
-    await popout.screenshot({ path: path.join(ROOT, "test-results", "floor-popout.png") });
+    await popout.screenshot({ path: "test-results/floor-popout.png" });
     // Back to the list, then the floor again, and still no errors.
     await popout.locator(".olympus-glance-mode[data-mode='list']").click();
     await expect(popout.locator(".olympus-glance-row")).toHaveCount(7);

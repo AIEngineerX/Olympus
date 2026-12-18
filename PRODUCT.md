@@ -30,10 +30,10 @@ Multi-profile operators need to find a missing report without accidentally
 resending it. [Profile visibility](https://github.com/NousResearch/hermes-agent/issues/168644),
 [missed runs](https://github.com/NousResearch/hermes-agent/issues/171147) and
 [pinned agents](https://github.com/NousResearch/hermes-agent/issues/172195)
-were reviewed on 18 December 2026. The owner requested stronger agent symbols.
-The symbols are a design choice. No outside operator trial has run.
+were reviewed on 18 December 2026. On the same date the owner requested native
+Hermes avatars and original mythological artwork after reviewing the early icons. No outside operator trial has run.
 
-1. Implemented. Use carved silhouettes and session pins to recognize agents across views.
+1. Implemented. Use native Desktop avatars, dashboard engravings and session pins.
    Keep labels and status words. Leave the incident queue independent of pins.
 2. Implemented. Show seven UTC days of routine attempts in both hosts. Keep retries,
    delivery, grouped misses and incomplete evidence distinct. No job writes.

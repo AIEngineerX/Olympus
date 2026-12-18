@@ -4,6 +4,7 @@
 // and imports only @hermes/plugin-sdk, react and react/jsx-runtime. All data
 // comes from Olympus' own backend through ctx.rest (the same
 // plugin_api.py the web dashboard tab uses).
+import * as sdk from '@hermes/plugin-sdk'
 import { Badge, Button, ROUTES_AREA, SIDEBAR_NAV_AREA, host } from '@hermes/plugin-sdk'
 import React, { useEffect, useRef, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
@@ -69,7 +70,20 @@ function emblemPath(id, slot) {
   return EMBLEMS[1 + index % (EMBLEMS.length - 1)];
 }
 
+const Appearance = React.createContext(null)
+const orbColors = ['blue', 'violet', 'pink', 'red', 'orange', 'yellow', 'green', 'cyan']
+
 function Emblem({ id, slot }) {
+  const appearance = React.useContext(Appearance)
+  if ('AgentOrb' in sdk) {
+    const index = slot ?? 0
+    // All four overrides matter. A hidden label must never resolve a stored photo.
+    const identity = appearance.visible && id.startsWith('profile:')
+      ? { profile: id.slice(8) }
+      : { index, color: orbColors[index % orbColors.length], image: null, inverted: false }
+    return jsx(sdk.AgentOrb, { size: 36, connectionId: appearance.connectionId, ...identity })
+  }
+  // Classic SDKs have no AgentOrb.
   return jsx('svg', {
     viewBox: '0 0 64 64', width: 36, height: 36, fill: 'currentColor', 'aria-hidden': true,
     style: { flexShrink: 0, ...text.primary },
@@ -318,7 +332,8 @@ function AgentList({ agents, pins, setPins }) {
           jsx('strong', { children: agent.label }),
           jsx('div', { style: text.secondary, children: agent.current?.label || agent.status_reason || agent.role })
         ] }),
-        jsx('span', { style: { fontWeight: 600, color: ['failed', 'stalled'].includes(agent.status)
+        jsx('span', { className: agent.status === 'working' ? 'olympus-working' : undefined,
+          style: { fontWeight: 600, color: ['failed', 'stalled'].includes(agent.status)
           ? 'var(--portal-status-error-ink, var(--ui-text-primary))' : 'inherit' }, children: agent.status_label }),
         agent.pin_key ? jsx('button', {
           type: 'button', 'aria-pressed': pinned(agent), title: 'Keep at the top while this page is open',
@@ -332,7 +347,23 @@ function AgentList({ agents, pins, setPins }) {
   })
 }
 
-function OlympusPage({ ctx }) {
+function ConnectedPage({ ctx }) {
+  const connection = host.state.connectionId
+  const gateway = host.state.gatewayProfile
+  const connectionId = React.useSyncExternalStore(connection.subscribe, connection.get)
+  const profile = React.useSyncExternalStore(gateway.subscribe, gateway.get)
+  return jsx(OlympusPage, { ctx, connectionId }, JSON.stringify([connectionId, profile]))
+}
+
+function OlympusPage({ ctx, connectionId }) {
+  const [art, setArt] = useState(null)
+  useEffect(() => {
+    if (!('AgentOrb' in sdk)) return
+    ctx.rest('/artwork').then(({ webp }) => {
+      if (typeof webp === 'string' && /^[A-Za-z0-9+/]+=*$/.test(webp)) setArt('url(data:image/webp;base64,' + webp + ')')
+    }).catch(() => setArt(null)) // Older gateways lack the decorative asset.
+  }, [ctx])
+
   const [historyOpen, setHistoryOpen] = useState(false)
   const [pins, setPins] = useState([])
   const [data, setData] = useState(null)
@@ -397,7 +428,11 @@ function OlympusPage({ ctx }) {
           jsx('p', { children: 'Olympus could not reach its backend. Enable it with `hermes plugins enable olympus` and restart the gateway.' }),
           jsx(Button, { variant: 'outline', disabled: loading, onClick: load, children: 'Retry' })
         ] })
-        : 'Reading local Hermes state…'
+        : jsxs('div', { children: [
+          jsx('style', { children: '@media (prefers-reduced-motion: reduce) { .olympus-reading { display: none } }' }),
+          'GlyphSpinner' in sdk ? jsx(sdk.GlyphSpinner, { className: 'olympus-reading' }) : null,
+          ' Reading local Hermes state…'
+        ] })
     })
   }
 
@@ -426,15 +461,25 @@ function OlympusPage({ ctx }) {
   const background = (data.cost_attribution && data.cost_attribution.background) || {}
   const backlog = (data.backlog && data.backlog.groups) || []
 
+  const visible = data.evidence_sources?.summary?.privacy === 'local labels visible'
   return jsxs('div', {
     style: {
-      height: '100%', boxSizing: 'border-box', overflowY: 'auto', padding: '52px clamp(16px, 3vw, 36px) 32px',
+      height: '100%', containerType: 'inline-size', boxSizing: 'border-box', overflowY: 'auto', padding: '52px clamp(16px, 3vw, 36px) 32px',
       display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 24, alignContent: 'start', maxWidth: 1080, margin: '0 auto',
       fontFamily: 'var(--portal-font-body, inherit)', fontSize: 'var(--portal-type-body-size, 0.875rem)',
       lineHeight: 1.45, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere'
     },
     children: [
       jsx('style', { children: `
+        .olympus-summit {
+          width: min(40%, 348px); aspect-ratio: 3;
+          background: var(--ui-text-primary);
+          mask-image: linear-gradient(white,white), var(--summit);
+          mask-mode: alpha, luminance;
+          mask-size: 100% 100%;
+          mask-composite: exclude;
+        }
+        @container (max-width: 620px) { .olympus-summit { display: none; } }
         .olympus-week {
           --olympus-fg: var(--ui-text-primary);
           --olympus-muted: var(--ui-text-secondary);
@@ -451,14 +496,14 @@ function OlympusPage({ ctx }) {
         .olympus-nav button:focus-visible, .olympus-agent-line button:focus-visible { outline: 2px solid currentColor; }
         @media(max-width: 700px) {
           .olympus-agent-line { grid-template-columns: 36px 1fr 60px; gap: 4px 10px; }
-          .olympus-agent-line span { grid-column: 2; }
+          .olympus-agent-line > span:not(:first-child) { grid-column: 2; }
           .olympus-agent-line button { grid-column: 3; grid-row: 1 / 3; }
         }
         .olympus-week { min-width: 0; container-type: inline-size; overflow-wrap: anywhere; color: var(--olympus-fg); }
         .olympus-week p { margin: 6px 0 14px; color: var(--olympus-muted); }
         .olympus-week-row { display: grid; grid-template-columns: minmax(150px, 2fr) minmax(320px, 3fr); gap: 10px 16px; align-items: center; border-top: 1px solid var(--olympus-hairline); padding: 12px 0; }
         .olympus-week-label { display: flex; align-items: center; gap: 12px; }
-        .olympus-week-label svg { flex: none; }
+        .olympus-week-label > :first-child { flex: none; }
         .olympus-week small { display: block; font-size: 12px; color: var(--olympus-muted); }
         .olympus-week-days { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 2px; }
         .olympus-week-days button { background: transparent; border: 0; color: inherit; padding: 4px 0; min-width: 0; min-height: 52px; cursor: pointer; font: inherit; font-variant-numeric: tabular-nums; }
@@ -485,7 +530,13 @@ function OlympusPage({ ctx }) {
           .olympus-attempt time { grid-column: 1 / -1; }
         }
         @media (prefers-reduced-motion: no-preference) {
-          .olympus-attempts { animation: olympus-detail-in 180ms ease-out; }
+          .olympus-working::before {
+            content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 6px;
+            border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+            animation: olympus-spin var(--portal-motion-spin, 1.2s) var(--portal-ease-indicator-spin, steps(29)) infinite;
+          }
+          @keyframes olympus-spin { to { transform: rotate(1turn); } }
+          .olympus-attempts { animation: olympus-detail-in var(--portal-motion-base, 180ms) var(--portal-ease, cubic-bezier(.2,.8,.2,1)); }
           @keyframes olympus-detail-in { from { transform: translateY(-4px); opacity: .65; } }
         }
         button.olympus-handoff {
@@ -524,21 +575,24 @@ function OlympusPage({ ctx }) {
         .olympus-advice-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 4px }
         .olympus-advice-toggle:hover small { color: var(--ui-text-primary) }
         @media (prefers-reduced-motion: no-preference) {
-          .olympus-recovery { animation: olympus-confirm 180ms ease-out }
+          .olympus-recovery { animation: olympus-confirm var(--portal-motion-base, 180ms) var(--portal-ease, cubic-bezier(.2,.8,.2,1)) }
           @keyframes olympus-confirm { from { opacity: .5 } }
         }
       ` }),
       jsxs('header', {
-        style: { display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', borderBottom: row.borderTop, paddingBottom: 24 },
+        style: { display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', borderBottom: row.borderTop, paddingBottom: 12 },
         children: [
           jsxs('div', {
             style: { display: 'flex', alignItems: 'center', gap: 16, marginRight: 'auto' },
             children: [
               jsx(Crest, {}),
-              jsx('h1', { style: { ...display, fontSize: 'clamp(2.2rem, 4vw, 3rem)', letterSpacing: '-0.02em' }, children: 'Olympus' })
+              jsxs('div', { children: [
+                jsx('h1', { style: { ...display, fontSize: 'clamp(2.2rem, 4vw, 3rem)', letterSpacing: '-0.02em' }, children: 'Olympus' }),
+                jsx('div', { style: { ...text.secondary, fontSize: 13 }, children: summary })
+              ] })
             ]
           }),
-          jsx('div', { style: { ...text.secondary, fontSize: 13 }, children: summary }),
+          art ? jsx('div', { className: 'olympus-summit', 'aria-hidden': true, style: { '--summit': art } }) : null,
           jsx(Button, { variant: 'outline', size: 'sm', disabled: loading, onClick: load, children: loading ? 'Refreshing…' : error ? 'Retry' : 'Refresh' })
         ]
       }),
@@ -558,7 +612,9 @@ function OlympusPage({ ctx }) {
         jsx('button', { type: 'button', 'aria-pressed': historyOpen, onClick: () => setHistoryOpen(true), children: 'Routine history' })
       ] }) : null,
       historyOpen && data.routine_history
-        ? jsx(RoutineHistory, { history: data.routine_history, agents: data.agents?.agents || [] })
+        ? jsx(Appearance.Provider, { value: { visible, connectionId }, children:
+          jsx(RoutineHistory, { history: data.routine_history, agents: data.agents?.agents || [] })
+        })
         : jsxs(React.Fragment, { children: [
       jsx(Section, {
         title: queue.length ? 'Needs you' : data.needs_you ? 'Nothing urgent' : 'Queue unavailable',
@@ -569,7 +625,9 @@ function OlympusPage({ ctx }) {
           }, item.key))
         })
       }),
-      data.agents?.agents?.length ? jsx(AgentList, { agents: data.agents.agents, pins, setPins }) : null,
+      data.agents?.agents?.length ? jsx(Appearance.Provider, { value: { visible, connectionId }, children:
+          jsx(AgentList, { agents: data.agents.agents, pins, setPins })
+        }) : null,
       advice.length ? jsxs('section', {
         children: [
           jsx('h2', {
@@ -655,7 +713,7 @@ export default {
   name: 'Olympus',
   register(ctx) {
     ctx.registerMany([
-      { id: 'page', area: ROUTES_AREA, data: { path: ROUTE }, render: () => jsx(OlympusPage, { ctx }) },
+      { id: 'page', area: ROUTES_AREA, data: { path: ROUTE }, render: () => jsx('AgentOrb' in sdk ? ConnectedPage : OlympusPage, { ctx }) },
       { id: 'nav', area: SIDEBAR_NAV_AREA, data: { path: ROUTE, label: 'Olympus', codicon: 'pulse' } }
     ])
   }

@@ -1,6 +1,7 @@
 """Backend for the Olympus Hermes dashboard plugin. Reads Hermes stores read-only; never writes them."""
 from __future__ import annotations
 
+import base64
 import json
 from collections import Counter
 import hashlib
@@ -5149,6 +5150,13 @@ def alert_report(now: Optional[float] = None, *, preview: bool = False) -> str:
     fresh = select_new_alerts(alerts, state, now)
     state_path.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
     return format_alerts(fresh)
+
+
+@router.get("/artwork")
+def artwork() -> Dict[str, str]:
+    # Desktop loads the plugin from a blob, without a relative asset base.
+    art = Path(__file__).parent / "dist" / "olympus.webp"
+    return {"webp": base64.b64encode(art.read_bytes()).decode("ascii")}
 
 
 @router.get("/overview")

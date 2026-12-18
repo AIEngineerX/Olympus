@@ -8,7 +8,9 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added for 2.2.0
 
-- Agent emblems, session pins and a seven-day routine history on Desktop
+- Native Hermes avatars on Desktop, eight engraved portraits on the dashboard
+  and a Mount Olympus vignette in wide headers. Private labels keep personal photos hidden.
+- Session pins and a seven-day routine history on Desktop
   and the dashboard. Execution and delivery are reported separately when
   Hermes records them. Older installations can show unavailable history.
 

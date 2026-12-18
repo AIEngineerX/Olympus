@@ -1,41 +1,13 @@
 // The glance popout: the roster in one small always-on-top window.
-// Document Picture-in-Picture needs a secure context, so the popout tests
-// serve the fixture from a localhost server; the in-tab ?view=glance tests
-// use the file fixture like every other spec.
-const fs = require("fs");
-const http = require("http");
-const path = require("path");
-const { pathToFileURL } = require("url");
 const { expect, test } = require("@playwright/test");
+const { serveDashboard } = require("./dashboard-server");
 
-const ROOT = path.join(__dirname, "../..");
-const FIXTURE = "/tests/fixtures/olympus-fixture.html";
-const fixtureBaseUrl = pathToFileURL(path.join(ROOT, FIXTURE)).href;
+let dashboard;
+test.beforeAll(async () => { dashboard = await serveDashboard(); });
+test.afterAll(async () => { await dashboard.close(); });
+
 const DESKTOP = { width: 1280, height: 720 };
 const MOBILE = { width: 390, height: 844 };
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml" };
-
-let server;
-let origin;
-
-test.beforeAll(async () => {
-  server = http.createServer((req, res) => {
-    const file = path.join(ROOT, decodeURIComponent(new URL(req.url, "http://x").pathname));
-    if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-      res.writeHead(404);
-      res.end();
-      return;
-    }
-    res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" });
-    fs.createReadStream(file).pipe(res);
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  origin = `http://127.0.0.1:${server.address().port}`;
-});
-
-test.afterAll(async () => {
-  await new Promise((resolve) => server.close(resolve));
-});
 
 function watch(page) {
   const errors = [];
@@ -55,7 +27,7 @@ async function openFixture(page, base, params, size) {
 test.describe("Glance view in the tab", () => {
   for (const size of [DESKTOP, MOBILE]) {
     test(`at ${size.width}px: one line per agent, the ones that need you first, a status word on every row`, async ({ page }) => {
-      const errors = await openFixture(page, fixtureBaseUrl, { state: "noisy", view: "glance" }, size);
+      const errors = await openFixture(page, dashboard.url, { state: "noisy", view: "glance" }, size);
       const rows = page.locator(".olympus-glance-row");
       const agents = await page.evaluate(() => window.__OLYMPUS_FIXTURE_DATA__.agents.agents.length);
       await expect(rows).toHaveCount(agents);
@@ -98,7 +70,7 @@ test.describe("Glance view in the tab", () => {
 
 test.describe("Pop out", () => {
   test("opens an always-on-top window with the same rows and theme, and the button closes it", async ({ page, context }) => {
-    const errors = await openFixture(page, origin + FIXTURE, { state: "noisy", view: "live" }, DESKTOP);
+    const errors = await openFixture(page, dashboard.url, { state: "noisy", view: "live" }, DESKTOP);
     expect(await page.evaluate(() => "documentPictureInPicture" in window)).toBe(true);
     const button = page.locator(".olympus-popout");
     await expect(button).toHaveText("Pop out");
@@ -143,7 +115,7 @@ test.describe("Pop out", () => {
   });
 
   test("closes itself when the backend goes off, since a stale roster would mislead", async ({ page, context }) => {
-    const errors = await openFixture(page, origin + FIXTURE, { state: "noisy" }, DESKTOP);
+    const errors = await openFixture(page, dashboard.url, { state: "noisy" }, DESKTOP);
     const opened = context.waitForEvent("page");
     await page.locator(".olympus-popout").click();
     const popout = await opened;
@@ -163,7 +135,7 @@ test.describe("Pop out", () => {
         configurable: true
       });
     });
-    const errors = await openFixture(page, origin + FIXTURE, { state: "noisy" }, DESKTOP);
+    const errors = await openFixture(page, dashboard.url, { state: "noisy" }, DESKTOP);
     const opened = context.waitForEvent("page");
     await page.locator(".olympus-popout").click();
     const popup = await opened;
@@ -176,7 +148,7 @@ test.describe("Pop out", () => {
 
   test("without Document Picture-in-Picture the button opens a popup of the glance view", async ({ page, context }) => {
     await page.addInitScript(() => { Object.defineProperty(window, "documentPictureInPicture", { value: undefined, configurable: true }); });
-    const errors = await openFixture(page, origin + FIXTURE, { state: "noisy" }, DESKTOP);
+    const errors = await openFixture(page, dashboard.url, { state: "noisy" }, DESKTOP);
     const opened = context.waitForEvent("page");
     await page.locator(".olympus-popout").click();
     const popup = await opened;
