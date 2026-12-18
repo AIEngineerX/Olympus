@@ -8,8 +8,7 @@ the public internet.
 
 - Olympus opens Hermes stores read-only. Its optional alert installer copies
   `olympus_alerts.py` into the selected home’s `scripts/` directory.
-- Hermes flags the helper for environment-configured channels as private.
-  Without it, only channels explicitly enabled in configuration are visible.
+- [Gateway detection](#gateway-detection) uses one private Hermes helper.
   Olympus does not open profile `.env` files.
 - Olympus reads cron state and links to Hermes Cron. It never sends cron
   mutations. Even if controls are enabled, `GET /resolve?kind=cron` refuses
@@ -39,6 +38,23 @@ the public internet.
 - Config policy responses expose only safe counts, booleans, and generic route
   evidence. Prompt text, personality text, base URLs, API keys, env values, and
   local paths are not returned.
+
+## Gateway detection
+
+Hermes 1.0.7 flags `hermes_cli.profile_channels.channel_platforms_configured`
+as private during validation. Olympus asks it for the names of messaging
+platforms configured for each profile, even when its gateway is offline.
+The [public plugin API](https://hermesagent.com/docs/developer-guide/plugins/public-api)
+does not expose the same per-profile lookup.
+
+Without the helper, Olympus lists only recognized platforms explicitly
+enabled in configuration. Platforms configured solely through environment
+variables can disappear from the list. Check the profile in Hermes if a
+platform is missing.
+
+Gateway status and outage alerts work independently of this list. Olympus
+checks the gateway process and shared gateway state, then looks for scheduled
+jobs or ready tasks waiting on the gateway before raising an alert.
 
 ## Local label opt-in
 

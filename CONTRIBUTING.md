@@ -154,6 +154,7 @@ Mounted at `/api/plugins/olympus/` behind the Hermes dashboard session token:
 
 | Route | Purpose |
 | --- | --- |
+| `GET /artwork` | Packaged Mount Olympus WebP as a base64 string for Desktop |
 | `GET /overview` | Roster, Needs you, seven-day routine history, findings, backlog, skills, policy, spend |
 | `GET /agent?ref=` | One agent's inspector |
 | `GET /performance?days=7\|30` | Run success, run time, tool failures and cost per agent, each against the window before |

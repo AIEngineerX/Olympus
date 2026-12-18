@@ -17,7 +17,8 @@
 
    **Agents** shows who needs help and why. **Live** shows open sessions
    active in the last ten minutes. **Floor** and **Pop out** help you watch
-   several agents. Use **Performance** for run history and **Checks** for
+   several agents. Use **History** for routine attempts and delivery,
+   **Performance** for individual runs and costs, and **Checks** for
    backlog, spend, skills and policy.
 
 4. To receive optional alerts, run `hermes olympus install-alerts --deliver telegram`
