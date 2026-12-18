@@ -1577,11 +1577,23 @@ def collect_profiles() -> List[Dict[str, Any]]:
         soul_exists = (home / "SOUL.md").exists()
         skills_dir = home / "skills"
         skill_count = 0
+        local_skills = set()
+        disabled = _cfg_value(cfg, "skills", "disabled")
         if skills_dir.exists():
             try:
-                skill_count = sum(1 for p in skills_dir.rglob("SKILL.md") if p.is_file())
-            except Exception:
+                for path in skills_dir.rglob("SKILL.md"):
+                    if not path.is_file():
+                        continue
+                    skill_count += 1
+                    if path.parent == skills_dir or path.is_symlink() or path.parent.is_symlink():
+                        continue
+                    if any(part.startswith(".") for part in path.relative_to(skills_dir).parts):
+                        continue
+                    if disabled is None or (isinstance(disabled, list) and path.parent.name not in disabled):
+                        local_skills.add(path.parent.name)
+            except OSError:
                 skill_count = 0
+                local_skills.clear()
         gstate = root_gateway if name == "default" else gateway_process_state(home)
         gateway_mode = "own" if gstate == "running" else None
         if gstate != "running" and name in multiplexed:
@@ -1605,6 +1617,7 @@ def collect_profiles() -> List[Dict[str, Any]]:
             "provider": provider_name if EXPOSE_LOCAL_LABELS else ("configured" if provider_name else None),
             "has_soul": soul_exists,
             "skill_count": skill_count,
+            "_local_skills": sorted(local_skills),
             "gateway_state": gstate,
             "gateway_mode": gateway_mode,
             "dashboard_home": home.resolve() == base,
@@ -2100,6 +2113,7 @@ def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
                         pass
 
                 forced_skills: List[str] = []
+                parsed_skills = None
                 raw_skills = row_value(t, "skills")
                 if raw_skills:
                     try:
@@ -2135,6 +2149,7 @@ def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
                     "_created_ts": safe_float(created_at),
                     "goal_max_turns": row_value(t, "goal_max_turns"),
                     "_skills": forced_skills,
+                    "_comparable": isinstance(parsed_skills, list) and all(isinstance(x, str) and x.strip() for x in parsed_skills),
                     "forced_skill_count": len(forced_skills),
                     "model_override": row_value(t, "model_override") if EXPOSE_LOCAL_LABELS else ("override" if row_value(t, "model_override") else None),
                     "session_ref": row_value(t, "session_id") if EXPOSE_LOCAL_LABELS else (safe_id(row_value(t, "session_id"), "session") if row_value(t, "session_id") else None),
@@ -5007,6 +5022,14 @@ def pantheon_load(scan: Dict[str, Any]) -> Dict[str, Any]:
         return value if type(value) is int and value >= minimum else None
 
     loads = {p["name"]: {"running": 0, "ready": 0, "blocked": 0} for p in scan["profiles"]}
+    # Only compare exact local folder names. Never resolve a path from a card
+    # or send the profile's full inventory to Desktop.
+    owners = {p["name"]: p["id"] for p in scan["profiles"]}
+    inventory = {}
+    for profile in scan["profiles"]:
+        for name in profile["_local_skills"]:
+            inventory.setdefault(name, []).append(profile["id"])
+    handoffs = []
     running = 0
     for task in kanban["_tasks"]:
         if task["board"] != current:
@@ -5016,6 +5039,24 @@ def pantheon_load(scan: Dict[str, Any]) -> Dict[str, Any]:
         counts = loads.get(task["_assignee"])
         if counts is not None and status in counts:
             counts[status] += 1
+        if counts is None or status != "ready" or not task["_comparable"] or len(handoffs) >= 64:
+            continue
+        skills = list(dict.fromkeys(task["_skills"]))
+        if not skills or len(skills) > 24:
+            continue
+        matches = {}
+        for i, name in enumerate(skills):
+            for target in inventory.get(name, ()):
+                matches.setdefault(target, []).append(i)
+        source = owners[task["_assignee"]]
+        key = json.dumps([current, task["id"], source, skills])
+        handoffs.append({
+            "ref": hashlib.blake2s(key.encode(), key=_PIN_SALT, digest_size=12).hexdigest(),
+            "source": source,
+            "title": task["title"] if EXPOSE_LOCAL_LABELS else None,
+            "skills": [_public_skill_label(s) if EXPOSE_LOCAL_LABELS else None for s in skills],
+            "matches": matches,
+        })
     complete = all(b.get("state") == "ok" and not b.get("error") for b in boards if b.get("db_exists"))
     return {
         "available": True,
@@ -5026,6 +5067,7 @@ def pantheon_load(scan: Dict[str, Any]) -> Dict[str, Any]:
         "host_limit": limit("max_in_progress"),
         "profile_limit": limit("max_in_progress_per_profile"),
         "loads": {p["id"]: loads[p["name"]] for p in scan["profiles"]},
+        "handoffs": handoffs,
     }
 
 
@@ -5207,6 +5249,12 @@ def alert_report(now: Optional[float] = None, *, preview: bool = False) -> str:
 def artwork() -> Dict[str, str]:
     # Desktop loads the plugin from a blob, without a relative asset base.
     art = Path(__file__).parent / "dist" / "olympus.webp"
+    return {"webp": base64.b64encode(art.read_bytes()).decode("ascii")}
+
+
+@router.get("/pantheon-art")
+def pantheon_art() -> Dict[str, str]:
+    art = Path(__file__).parent / "dist" / "pantheon.webp"
     return {"webp": base64.b64encode(art.read_bytes()).decode("ascii")}
 
 

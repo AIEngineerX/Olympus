@@ -226,6 +226,36 @@ class AgentsTest(AgentsHome):
         self.assertEqual(sum(a["blocked"] for a in party["loads"].values()), 0)
         self.assertNotIn("second", json.dumps(party))
 
+    def test_party_skill_evidence_is_private_scoped_and_rechecked(self):
+        for name in ("ops", "writer"):
+            folder = self.home / "profiles" / name / "skills" / "research" / "fact-check"
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").write_text("---\nname: fact-check\n---\nCheck sources.")
+        (self.home / "profiles" / "ops" / "config.yaml").write_bytes(
+            MODEL_CONFIG + b"skills:\n  disabled: [fact-check]\n")
+        with closing(sqlite3.connect(self.home / "kanban.db")) as con, con:
+            con.execute("ALTER TABLE tasks ADD COLUMN skills TEXT")
+            con.execute("UPDATE tasks SET skills = ?", (json.dumps(["fact-check", "summarize"]),))
+            con.execute("UPDATE tasks SET assignee = 'coder' WHERE id = 't-orphan'")
+        private = plugin_api.overview()["pantheon"]
+        for label in ("coder", "writer", "fact-check", "summarize", "changelog", "t-orphan"):
+            self.assertNotIn(label, json.dumps(private))
+        self.assertEqual(len(private["handoffs"]), 1)
+        self.assertEqual(private["handoffs"][0]["skills"], [None, None])
+        self.configure(expose_local_labels=True)
+        party = plugin_api.overview()["pantheon"]
+        task, = party["handoffs"]
+        self.assertEqual(task["source"], "profile:coder")
+        self.assertEqual(task["skills"], ["fact-check", "summarize"])
+        self.assertEqual(task["title"], "Write the changelog")
+        self.assertEqual(task["matches"], {"profile:writer": [0]})
+        with closing(sqlite3.connect(self.home / "kanban.db")) as con, con:
+            con.execute("UPDATE tasks SET skills = ? WHERE id = 't-orphan'", ('["fact-check"]',))
+        self.assertNotEqual(task["ref"], plugin_api.overview()["pantheon"]["handoffs"][0]["ref"])
+        with closing(sqlite3.connect(self.home / "kanban.db")) as con, con:
+            con.execute("UPDATE tasks SET status = 'running' WHERE id = 't-orphan'")
+        self.assertEqual(plugin_api.overview()["pantheon"]["handoffs"], [])
+
     def test_party_does_not_invent_limits_or_idle_workers(self):
         data = plugin_api.overview()["pantheon"]
         self.assertIsNone(data["profile_limit"])

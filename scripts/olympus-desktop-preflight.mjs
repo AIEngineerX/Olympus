@@ -18,7 +18,8 @@ const manifest = JSON.parse(fs.readFileSync(path.join(repo, "dashboard/manifest.
 check("Olympus dashboard manifest", manifest.name === "olympus" &&
   manifest.tab?.path === "/olympus" && manifest.api === "plugin_api.py");
 
-for (const file of ["plugin.yaml", "desktop/plugin.js", "dashboard/manifest.json", "dashboard/plugin_api.py"]) {
+for (const file of ["plugin.yaml", "desktop/plugin.js", "dashboard/manifest.json", "dashboard/plugin_api.py",
+                    "dashboard/dist/olympus.webp", "dashboard/dist/pantheon.webp"]) {
   const target = path.join(installed, file);
   check(`Installed ${file} matches checkout`, fs.existsSync(target) && fs.statSync(target).isFile() &&
     fs.readFileSync(target).equals(fs.readFileSync(path.join(repo, file))));
