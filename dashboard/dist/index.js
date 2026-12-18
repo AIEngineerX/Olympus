@@ -2576,13 +2576,18 @@
         .then((next) => {
           if (!mounted.current) return;
           const received = clock();
-          setRecovered(previousQueue.current.flatMap((item) => {
+          const watching = asList(next.needs_you).filter((item) => item.kind === "cron_failed");
+          const confirmed = [];
+          for (const item of previousQueue.current) {
+            const pending = next.cron_pending?.[item.key];
+            if (pending) watching.push({ key: item.key, pending_run_at: pending });
             const run = next.cron_successes?.[item.key];
-            if (!run) return [];
+            if (!run) continue;
             const newer = Date.parse(run.at) > Date.parse(item.pending_run_at || item.silent_run_at || item.since);
-            return newer || run.at === item.pending_run_at ? [{ key: item.key, label: run.label }] : [];
-          }));
-          previousQueue.current = asList(next.needs_you);
+            if (newer || run.at === item.pending_run_at) confirmed.push({ key: item.key, label: run.label });
+          }
+          setRecovered(confirmed);
+          previousQueue.current = watching;
           setData(next);
           setError(null);
           window.requestAnimationFrame(() => {

@@ -192,13 +192,17 @@ function OlympusPage({ ctx }) {
     setLoading(true)
     ctx.rest('/overview')
       .then(next => {
-        const recovered = previous.current.flatMap(item => {
+        const watching = (next.needs_you || []).filter(item => item.kind === 'cron_failed')
+        const recovered = []
+        for (const item of previous.current) {
+          const pending = next.cron_pending?.[item.key]
+          if (pending) watching.push({ key: item.key, pending_run_at: pending })
           const run = next.cron_successes?.[item.key]
-          if (!run) return []
+          if (!run) continue
           const newer = Date.parse(run.at) > Date.parse(item.pending_run_at || item.silent_run_at || item.since)
-          return newer || run.at === item.pending_run_at ? [{ key: item.key, label: run.label }] : []
-        })
-        previous.current = next.needs_you || []
+          if (newer || run.at === item.pending_run_at) recovered.push({ key: item.key, label: run.label })
+        }
+        previous.current = watching
         setData({ ...next, recovered })
         setError(null)
       })

@@ -96,6 +96,31 @@ test.describe("Olympus Desktop page", () => {
     await expect(page.getByRole("status")).toHaveCount(0);
   });
 
+  test("remembers a failed run across queued polls without announcing unrelated jobs", async ({ page }) => {
+    await openHarness(page);
+    const refresh = page.getByRole("button", { name: "Refresh" });
+    await expect(refresh).toBeVisible();
+    await page.evaluate(() => {
+      const data = window.__OLYMPUS_FIXTURE_DATA__;
+      const [item] = data.needs_you;
+      data.needs_you = [];
+      const queuedAt = new Date(Date.parse(item.since) + 60000).toISOString();
+      data.cron_pending = { [item.key]: queuedAt, unrelated: queuedAt };
+    });
+    await refresh.click();
+    await expect(page.getByRole("heading", { name: "Nothing urgent" })).toBeVisible();
+    await refresh.click();
+    await expect(page.getByRole("status")).toHaveCount(0);
+    await page.evaluate(() => {
+      const data = window.__OLYMPUS_FIXTURE_DATA__;
+      data.cron_successes = Object.fromEntries(Object.entries(data.cron_pending).map(([key, at]) =>
+        [key, { at, label: key === "unrelated" ? "Other" : "Job 4432" }]));
+      data.cron_pending = {};
+    });
+    await refresh.click();
+    await expect(page.getByRole("status")).toHaveText("Job 4432 · New run succeeded");
+  });
+
   test("keeps a critical worker failure visible and trackable outside Advice", async ({ page }) => {
     await openHarness(page);
     const refresh = page.getByRole("button", { name: "Refresh" });

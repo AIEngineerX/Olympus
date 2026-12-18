@@ -4894,6 +4894,13 @@ def overview_payload(scan: Dict[str, Any]) -> Dict[str, Any]:
         "controls": controls_enabled(),
         "agents": scan["agents"],
         "needs_you": scan["needs_you"],
+        # A new run may leave the incident queue before the delivery worker settles it.
+        # Retained delivery errors already carry pending_run_at on the incident itself.
+        "cron_pending": {
+            f"cron_failed:{job['id']}": job["last_run_at"]
+            for job in scan["cron"]
+            if job.get("last_status") == "delivery_queued" and job["state"] != "error" and job.get("last_run_at")
+        },
         "cron_successes": {
             f"cron_failed:{job['id']}": {
                 "at": job["last_run_at"],

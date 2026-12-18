@@ -123,6 +123,27 @@ class HermesCronContract(unittest.TestCase):
                 self.assertNotIn(failed["key"], {item["key"] for item in overview["needs_you"]})
                 self.assertEqual(overview["health"]["cron_count"], 2)
 
+            with self.subTest("a pending delivery bridges a failed run and its confirmed recovery"):
+                from cron import delivery_queue, executions, scheduler
+
+                jobs.mark_job_run(job_id, False, error="script failed")
+                key = failed["key"]
+                self.assertIn(key, {item["key"] for item in plugin_api.overview()["needs_you"]})
+                execution = executions.create_execution(job_id, source="manual")["id"]
+                executions.mark_execution_running(execution)
+                delivery_queue.enqueue(execution, jobs.get_job(job_id), "Local report")
+                jobs.mark_job_run(job_id, True, status="delivery_queued", execution_id=execution)
+                executions.finish_execution(execution, success=True, delivery_outcome="queued")
+                waiting = plugin_api.overview()
+                self.assertNotIn(key, {item["key"] for item in waiting["needs_you"]})
+                self.assertNotIn(key, waiting["cron_successes"])
+                self.assertIn(key, waiting.get("cron_pending", {}))
+                self.assertEqual(scheduler.drain_delivery_queue({}, None), 1)
+                self.assertEqual(executions.get_execution(execution)["delivery_outcome"], "delivered")
+                settled = plugin_api.overview()
+                self.assertNotIn(key, settled["cron_pending"])
+                self.assertEqual(settled["cron_successes"][key]["at"], waiting["cron_pending"][key])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
