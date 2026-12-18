@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -205,6 +205,34 @@ class GatewayAgentsTest(AgentsHome):
 
 
 class AgentsTest(AgentsHome):
+    def test_party_counts_only_this_board_and_keeps_hidden_profiles_private(self):
+        other = self.home / "kanban" / "boards" / "second"
+        other.mkdir(parents=True)
+        with closing(sqlite3.connect(other / "kanban.db")) as con, con:
+            con.execute("CREATE TABLE tasks(id TEXT, status TEXT, assignee TEXT, created_at INTEGER)")
+            con.execute("INSERT INTO tasks VALUES ('secret', 'running', 'coder', 1)")
+        (self.home / "config.yaml").write_text(
+            "kanban:\n  max_in_progress: 4\n  max_spawn: 0\n  max_in_progress_per_profile: 2\n")
+        data = plugin_api.overview()
+        party = data["pantheon"]
+        self.assertEqual((party["running"], party["host_running"]), (1, 2))
+        self.assertEqual((party["board_limit"], party["host_limit"], party["profile_limit"]), (0, 4, 2))
+        self.assertEqual(set(party["loads"]), {a["id"] for a in data["agents"]["agents"]})
+        self.assertNotIn("coder", json.dumps(party))
+        self.assertNotIn("secret", json.dumps(party))
+        self.assertEqual(sum(a["blocked"] for a in party["loads"].values()), 2)
+        (self.home / "kanban" / "current").write_text("second")
+        party = plugin_api.overview()["pantheon"]
+        self.assertEqual(sum(a["blocked"] for a in party["loads"].values()), 0)
+        self.assertNotIn("second", json.dumps(party))
+
+    def test_party_does_not_invent_limits_or_idle_workers(self):
+        data = plugin_api.overview()["pantheon"]
+        self.assertIsNone(data["profile_limit"])
+        self.assertIsNone(data["host_limit"])
+        (self.home / "kanban.db").unlink()
+        self.assertEqual(plugin_api.overview()["pantheon"], {"available": False})
+
     def test_labels_and_raw_ids_stay_private_by_default(self):
         scan = plugin_api.scan_hermes()
         payload = plugin_api.overview_payload(scan)

@@ -54,6 +54,30 @@ test.describe("Olympus Desktop page", () => {
     expect(errors).toEqual([]);
   });
 
+  test("Pantheon keeps the comparison local and reports missing board evidence", async ({ page }) => {
+    const errors = await openHarness(page, "", { width: 390, height: 844 });
+    const party = page.getByRole("button", { name: "Pantheon", exact: true });
+    await party.click();
+    const member = page.locator(".oly-member").filter({ hasText: "Coder" });
+    await member.press("Enter");
+    await expect(page.locator(".oly-focus")).toContainText("Current board unavailable");
+    await expect(page.locator(".oly-focus")).toContainText("24 / 25 succeeded");
+    await expect(page.locator(".oly-track")).toHaveCount(1);
+    await page.getByRole("button", { name: "Add to party" }).click();
+    await page.getByRole("button", { name: "Routine history" }).click();
+    await party.click();
+    await expect(page.locator(".oly-roster section").first()).toContainText("Coder");
+    await page.getByRole("button", { name: "Move to reserves" }).click();
+    await expect(page.locator(".oly-roster section").first()).not.toContainText("Coder");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.locator(".oly-member").filter({ hasText: "Ops" }).click();
+    await expect(page.locator(".oly-identity")).toHaveCSS("animation-name", "none");
+    await expect(page.locator(".oly-track")).toHaveCount(0);
+    expect(await page.locator(".oly-party").evaluate(e => e.scrollWidth - e.clientWidth)).toBe(0);
+    expect(await page.evaluate(() => window.__DESKTOP_CALLS__.rest.every(c => c.method === "GET"))).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
   test("registers a route and a sidebar entry", async ({ page }) => {
     const errors = await openHarness(page);
     await expect(page.getByRole("heading", { name: "Olympus" })).toBeVisible();

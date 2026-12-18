@@ -117,8 +117,7 @@ LOG_ERROR_PATTERNS = [
 ]
 
 
-def olympus_settings() -> Dict[str, Any]:
-    """The ``dashboard.olympus`` block of config.yaml (raises if unreadable)."""
+def active_config() -> Dict[str, Any]:
     try:
         from hermes_cli.config import load_config_readonly
         cfg: Any = load_config_readonly() or {}
@@ -126,7 +125,12 @@ def olympus_settings() -> Dict[str, Any]:
         # Standalone loads (plugin unit tests) run without hermes_cli on
         # sys.path; read the active HERMES_HOME config directly.
         cfg = read_yaml(get_hermes_home() / "config.yaml")
-    dashboard_cfg = cfg.get("dashboard") if isinstance(cfg, dict) else None
+    return cfg if isinstance(cfg, dict) else {}
+
+
+def olympus_settings() -> Dict[str, Any]:
+    """The ``dashboard.olympus`` block of config.yaml (raises if unreadable)."""
+    dashboard_cfg = active_config().get("dashboard")
     olympus_cfg = dashboard_cfg.get("olympus") if isinstance(dashboard_cfg, dict) else None
     return olympus_cfg if isinstance(olympus_cfg, dict) else {}
 
@@ -4980,6 +4984,51 @@ def routine_history(scan: Dict[str, Any], now: float) -> Dict[str, Any]:
     return {"days": days, "rows": rows, "omitted": len(jobs) - len(rows), "unreadable": missing}
 
 
+def pantheon_load(scan: Dict[str, Any]) -> Dict[str, Any]:
+    """Compare observed Kanban rows with explicit settings, never predict dispatch."""
+    kanban = scan["kanban"]
+    current = kanban["current"]
+    boards = kanban["boards"]
+    board = next((b for b in boards if b["slug"] == current), None)
+    if not board or board.get("state") != "ok" or board.get("error"):
+        return {"available": False}
+
+    # A profile can share a board with a different dispatcher. Do not borrow
+    # another home's config or turn dynamic Hermes defaults into fixed caps.
+    home = get_hermes_home()
+    try:
+        config = active_config() if home == kanban_root() else {}
+    except Exception as exc:
+        log_read_warning("Kanban limits unavailable", exc)
+        config = {}
+
+    def limit(key: str, minimum: int = 1) -> Optional[int]:
+        value = _cfg_value(config, "kanban", key)
+        return value if type(value) is int and value >= minimum else None
+
+    loads = {p["name"]: {"running": 0, "ready": 0, "blocked": 0} for p in scan["profiles"]}
+    running = 0
+    for task in kanban["_tasks"]:
+        if task["board"] != current:
+            continue
+        status = task["status"]
+        running += int(status == "running")
+        counts = loads.get(task["_assignee"])
+        if counts is not None and status in counts:
+            counts[status] += 1
+    complete = all(b.get("state") == "ok" and not b.get("error") for b in boards if b.get("db_exists"))
+    return {
+        "available": True,
+        "board": board["name"],
+        "running": running,
+        "board_limit": limit("max_spawn", 0),
+        "host_running": kanban["totals"].get("running", 0) if complete else None,
+        "host_limit": limit("max_in_progress"),
+        "profile_limit": limit("max_in_progress_per_profile"),
+        "loads": {p["id"]: loads[p["name"]] for p in scan["profiles"]},
+    }
+
+
 def overview_payload(scan: Dict[str, Any]) -> Dict[str, Any]:
     profile_labels = {p["name"]: p["label"] for p in scan["profiles"]}
     con = history_db()
@@ -4992,6 +5041,7 @@ def overview_payload(scan: Dict[str, Any]) -> Dict[str, Any]:
         "generated_at": now_iso(),
         "controls": controls_enabled(),
         "agents": scan["agents"],
+        "pantheon": pantheon_load(scan),
         "needs_you": scan["needs_you"],
         "routine_history": routine_history(scan, time.time()),
         # A new run may leave the incident queue before the delivery worker settles it.

@@ -33,7 +33,7 @@ const row = { borderTop: '1px solid var(--ui-stroke-secondary)', padding: '12px 
 const display = { ...text.primary, fontFamily: 'var(--portal-font-display, inherit)', fontWeight: 300, lineHeight: 1.2, margin: 0 }
 
 // The SDK loads one module. Keep the path data in sync with the dashboard crest.
-function Crest() {
+function Crest({ wreath = false }) {
   const branch = 'M50 93C21 85 4 61 12 30C6 62 26 84 54 91L50 93ZM12 34C10 22 17 12 27 8C24 20 19 27 12 34ZM10 48C1 42 1 31 4 23C10 30 11 39 10 48ZM13 61C4 59 1 50 1 43C10 48 12 54 13 61ZM22 75C12 76 5 68 4 61C13 64 18 68 22 75ZM36 86C25 90 16 84 12 77C24 77 31 81 36 86ZM48 92C40 99 29 97 23 92C32 89 40 89 48 92ZM12 50C11 40 17 32 24 29C23 37 19 45 12 50ZM17 65C12 56 16 49 21 43C22 52 21 57 17 65ZM28 79C20 75 18 66 22 59C27 65 29 72 28 79ZM44 89C35 87 29 79 31 71C38 75 43 81 44 89Z'
   return jsxs('svg', {
     viewBox: '0 0 100 100', width: 60, height: 60, fill: 'currentColor', 'aria-hidden': true,
@@ -41,8 +41,8 @@ function Crest() {
     children: [
       jsx('path', { d: branch }),
       jsx('path', { d: branch, transform: 'translate(100 0) scale(-1 1)' }),
-      jsx('path', { d: 'M23 57L48 18L57 33L63 27L78 56L63 39L57 45L48 28L36 50L48 40L43 51L25 61ZM39 61L51 43L63 61L51 55ZM32 66Q50 63 68 66Q50 74 32 66Z' }),
-      jsx('circle', { cx: 49, cy: 9, r: 4 })
+      !wreath && jsx('path', { d: 'M23 57L48 18L57 33L63 27L78 56L63 39L57 45L48 28L36 50L48 40L43 51L25 61ZM39 61L51 43L63 61L51 55ZM32 66Q50 63 68 66Q50 74 32 66Z' }),
+      !wreath && jsx('circle', { cx: 49, cy: 9, r: 4 })
     ]
   })
 }
@@ -73,7 +73,7 @@ function emblemPath(id, slot) {
 const Appearance = React.createContext(null)
 const orbColors = ['blue', 'violet', 'pink', 'red', 'orange', 'yellow', 'green', 'cyan']
 
-function Emblem({ id, slot }) {
+function Emblem({ id, slot, size = 36 }) {
   const appearance = React.useContext(Appearance)
   if ('AgentOrb' in sdk) {
     const index = slot ?? 0
@@ -81,11 +81,11 @@ function Emblem({ id, slot }) {
     const identity = appearance.visible && id.startsWith('profile:')
       ? { profile: id.slice(8) }
       : { index, color: orbColors[index % orbColors.length], image: null, inverted: false }
-    return jsx(sdk.AgentOrb, { size: 36, connectionId: appearance.connectionId, ...identity })
+    return jsx(sdk.AgentOrb, { size, connectionId: appearance.connectionId, ...identity })
   }
   // Classic SDKs have no AgentOrb.
   return jsx('svg', {
-    viewBox: '0 0 64 64', width: 36, height: 36, fill: 'currentColor', 'aria-hidden': true,
+    viewBox: '0 0 64 64', width: size, height: size, fill: 'currentColor', 'aria-hidden': true,
     style: { flexShrink: 0, ...text.primary },
     children: jsx('path', { d: emblemPath(id, slot), fillRule: 'evenodd' })
   })
@@ -347,6 +347,118 @@ function AgentList({ agents, pins, setPins }) {
   })
 }
 
+function PartyMeter({ label, value, total, color, unit }) {
+  const defined = total > 0 && value != null
+  return jsxs('div', { className: 'oly-meter', children: [
+    jsxs('div', { children: [
+      jsx('span', { children: label }),
+      jsx('strong', { children: defined ? value + ' / ' + total + ' ' + unit :
+        value == null ? 'Unavailable' : total === 0 ? 'No finished runs' : value + ' used · limit unknown' })
+    ] }),
+    defined ? jsx('div', { className: 'oly-track', 'aria-hidden': true, style: { '--ink': color },
+      children: Array.from({ length: total <= 12 ? total : 1 }, (_, i) => jsx('span', {
+        children: jsx('i', { style: { width: (total <= 12 ? Number(i < value) : Math.min(1, value / total)) * 100 + '%' } })
+      }, i)) }) : null
+  ] })
+}
+
+function Pantheon({ agents, board, party, setParty, stale }) {
+  const [selection, select] = useState(null)
+  const details = useRef(null)
+  const member = a => party.includes(a.pin_key)
+  const roster = agents.filter(a => a.pin_key).sort((a, b) => a.label.localeCompare(b.label))
+  const team = roster.filter(member)
+  const bench = roster.filter(a => !member(a))
+  const agent = roster.find(a => a.pin_key === selection) || team[0] || bench[0]
+  if (!agent) return jsx('p', { children: 'No agents with stable session identities.' })
+  const load = a => board?.loads?.[a.id]
+  const atLimit = a => board?.profile_limit > 0 && load(a)?.running >= board.profile_limit
+  const usage = load(agent)
+  const runs = agent.runs_7d
+  const fullHost = board?.host_limit > 0 && board.host_running >= board.host_limit
+  const fullBoard = board?.board_limit != null && board.running >= board.board_limit
+  const room = board?.host_limit && board.host_running != null && board.board_limit != null
+    ? Math.min(board.host_limit - board.host_running, board.board_limit - board.running) : null
+  const guidance = stale ? 'Refresh to check current limits.' :
+    !usage ? 'Current board unavailable. Check the board in Hermes.' :
+    fullHost ? 'Host limit reached across boards. Moving work within this host won’t free a slot.' :
+    fullBoard ? board.board_limit === 0 ? 'Board dispatch is paused in configuration.' :
+      'Board limit reached. Switching agents on this board won’t free a slot.' :
+    atLimit(agent) ? 'This agent is at its profile limit.' :
+    usage.blocked ? 'Review blocked work in Kanban before assigning more.' :
+    usage.ready ? 'Ready work is queued. Check dispatch and dependencies in Kanban.' :
+    'Check task requirements and provider limits in Hermes before assigning work.'
+
+  function group(title, list) {
+    return jsxs('section', { children: [
+      jsxs('h3', { children: [title, jsx('small', { children: list.length })] }),
+      !list.length && title === 'Party' ? jsx('p', { children: 'Select a reserve and add them to this session.' }) : null,
+      list.map(a => {
+        const n = load(a)
+        return jsxs('button', { type: 'button', className: 'oly-member', 'aria-pressed': a === agent,
+          onClick: () => {
+            select(a.pin_key)
+            if (details.current.getBoundingClientRect().bottom < 150) {
+              details.current.focus()
+              details.current.scrollIntoView({ block: 'start' })
+            }
+          }, children: [
+            jsx(Emblem, { id: a.id, slot: a.emblem, size: 42 }),
+            jsxs('span', { children: [
+              jsx('strong', { children: a.label }),
+              jsx('small', { children: n ? n.running + ' running · ' + n.ready + ' ready' : 'Board unavailable' })
+            ] }),
+            jsx('span', { className: atLimit(a) ? 'oly-limit' : '',
+              children: atLimit(a) && ['working','idle'].includes(a.status) ? 'At limit' : a.status_label })
+          ] }, a.pin_key)
+      })
+    ] })
+  }
+
+  return jsxs('section', { className: 'oly-party', children: [
+    jsxs('div', { className: 'oly-party-head', children: [
+      jsx('h2', { style: display, children: 'Pantheon' }),
+      jsx('span', { children: board?.available
+        ? board.board + ' board · ' + board.running + (board.board_limit != null ? ' / ' + board.board_limit : '') + ' running'
+        : 'Board unavailable' }),
+      board?.host_running != null && board.host_limit ? jsx('span', { children: 'Host · ' + board.host_running + ' / ' + board.host_limit + ' running' }) : null
+    ] }),
+    jsxs('div', { className: 'oly-party-body', children: [
+      jsxs('div', { className: 'oly-roster', children: [
+        group('Party', team), bench.length ? group('Reserves', bench) : null
+      ] }),
+      jsxs('section', { className: 'oly-focus', ref: details, tabIndex: -1, 'aria-label': 'Agent details', children: [
+        jsxs('div', { className: 'oly-identity', children: [
+          jsxs('div', { className: 'oly-medal', children: [
+            jsx(Crest, { wreath: true }), jsx(Emblem, { id: agent.id, slot: agent.emblem, size: 80 })
+          ] }),
+          jsxs('div', { children: [
+            jsx('h3', { style: display, children: agent.label }),
+            agent.role ? jsx('p', { children: agent.role }) : null,
+            jsx('strong', { children: agent.status_label }),
+            agent.current?.label ? jsx('p', { className: 'oly-now', children: agent.current.label }) : null
+          ] })
+        ] }, agent.pin_key),
+        jsx(PartyMeter, { label: 'Runs · 7 days', value: runs?.succeeded, total: runs?.finished, unit: 'succeeded', color: 'var(--oly-jade)' }),
+        jsx(PartyMeter, { label: 'Profile slots', value: usage?.running, total: board?.profile_limit, unit: 'used', color: 'var(--oly-azure)' }),
+        usage ? jsx('p', { children: usage.ready + ' ready · ' + usage.blocked + ' blocked on this board' }) : null,
+        jsx('div', { className: 'oly-guidance', children: guidance }),
+        !stale && room > 0 ? jsx('p', { children: room === 1
+          ? 'The board and host limits leave at most one more slot to share.'
+          : 'The board and host limits leave at most ' + room + ' more slots to share.' }) : null,
+        agent.status_reason ? jsx('p', { children: agent.status_reason }) : null,
+        jsxs('div', { className: 'oly-party-action', children: [
+          jsx(Button, { variant: member(agent) ? 'outline' : 'default', onClick: () => {
+            select(agent.pin_key)
+            setParty(prev => prev.includes(agent.pin_key) ? prev.filter(id => id !== agent.pin_key) : [...prev, agent.pin_key])
+          }, children: member(agent) ? 'Move to reserves' : 'Add to party' }),
+          jsx('small', { children: 'This session only. Tasks stay put.' })
+        ] })
+      ] })
+    ] })
+  ] })
+}
+
 function ConnectedPage({ ctx }) {
   const connection = host.state.connectionId
   const gateway = host.state.gatewayProfile
@@ -364,7 +476,8 @@ function OlympusPage({ ctx, connectionId }) {
     }).catch(() => setArt(null)) // Older gateways lack the decorative asset.
   }, [ctx])
 
-  const [historyOpen, setHistoryOpen] = useState(false)
+  const [view, setView] = useState('Agents')
+  const [party, setParty] = useState([])
   const [pins, setPins] = useState([])
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
@@ -443,7 +556,9 @@ function OlympusPage({ ctx, connectionId }) {
   const adviceKeys = new Set(findings.filter(item => item.severity !== 'critical').map(item => item.key))
   const queue = (data.needs_you || []).filter(item => item.kind !== 'finding' || !adviceKeys.has(item.key))
   const health = data.health || {}
-  const summary = health.failed_cron_count && health.cron_count
+  const summary = view === 'Pantheon'
+    ? 'Compare worker limits and recent runs across agents.'
+    : health.failed_cron_count && health.cron_count
     ? health.cron_count + (health.cron_count === 1 ? ' routine' : ' routines') + ' · ' + health.failed_cron_count + (health.failed_cron_count === 1 ? ' needs attention' : ' need attention')
     : health.summary
   const queued = new Set(queue.map(item => item.key))
@@ -471,6 +586,67 @@ function OlympusPage({ ctx, connectionId }) {
     },
     children: [
       jsx('style', { children: `
+        .oly-party {
+          --line: var(--ui-stroke-secondary);
+          --dim: var(--ui-text-secondary);
+          --oly-jade: oklch(from var(--ui-text-primary) clamp(.49,l,.78) .115 161);
+          --oly-azure: oklch(from var(--ui-text-primary) clamp(.51,l,.76) .145 255);
+          color: var(--ui-text-primary); container-type: inline-size;
+        }
+        .oly-party h2 { font-size: var(--portal-type-display-lg-size, 1.875rem); }
+        .oly-party-head span:first-of-type { margin-left: auto; }
+        .oly-party p { margin: 0; color: var(--dim); }
+        .oly-party small { color: var(--dim); font-size: .8125rem; font-weight: 400; }
+        .oly-party-head, .oly-party-action, .oly-identity { display: flex; align-items: center; gap: 12px 22px; }
+        .oly-party-head { flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+        .oly-party-head span { font-size: .8125rem; color: var(--dim); }
+        .oly-party-body { display: grid; grid-template-columns: 40% minmax(0,1fr); padding-top: 22px; }
+        .oly-roster { padding-right: 26px; border-right: 1px solid var(--line); }
+        .oly-roster h3 { font-size: 1rem; font-weight: 600; margin: 0 0 10px; }
+        .oly-roster h3 small { margin-left: 9px; }
+        .oly-roster section + section { margin-top: 22px; }
+        .oly-member {
+          text-align: left; border: 0; border-top: 1px solid var(--line); padding: 12px;
+          width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+          gap: 12px; align-items: center; cursor: pointer; font: inherit; color: inherit; background: transparent;
+        }
+        .oly-member small { display: block; }
+        .oly-member > span:last-child { font-size: .8125rem; max-width: 8em; }
+        .oly-member:hover { background: color-mix(in srgb,currentColor 4%, transparent); }
+        .oly-member[aria-pressed=true] { background: color-mix(in srgb,currentColor 7%,transparent); border-left: 2px solid currentColor; padding-left: 10px; }
+        .oly-member:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+        .oly-limit { color: color-mix(in srgb, var(--portal-status-attention, currentColor) 65%, var(--ui-text-primary)); font-weight: 600; }
+        .oly-focus { padding: 0 4px 0 clamp(22px,4cqw,44px); }
+        .oly-identity { margin-bottom: 24px; gap: 24px; }
+        .oly-identity h3 { font-size: clamp(2rem,4cqw,2.75rem); }
+        .oly-identity p { margin: 4px 0; }
+        .oly-identity .oly-now { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+        .oly-medal { position: relative; flex: none; display: grid; width: 148px; height: 142px; place-items: center; padding-bottom: 12px; box-sizing: border-box; }
+        .oly-medal > svg:first-child { position: absolute; inset: 0; width: 100%; height: 100%; }
+        .oly-meter { margin-bottom: 15px; }
+        .oly-meter > div { display: flex; justify-content: space-between; gap: 10px; }
+        .oly-meter .oly-track { height: 8px; margin-top: 8px; gap: 4px; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+        .oly-track span { background: color-mix(in srgb,currentColor 10%,transparent); }
+        .oly-track i { display: block; height: 100%; background: var(--ink); }
+        .oly-guidance { margin: 20px 0 8px; border-top: 1px solid var(--line); padding-top: 18px; font-size: 1rem; }
+        .oly-party-action { flex-wrap: wrap; gap: 12px; margin-top: 22px; }
+        .oly-party-action button { min-height: 40px; }
+        @media (prefers-reduced-motion: no-preference) {
+          .oly-identity { animation: olympus-detail-in var(--portal-motion-base,180ms) var(--portal-ease,ease-out); }
+          .oly-member { transition: background-color var(--portal-motion-base,180ms) ease-out; }
+        }
+        @container (max-width: 780px) {
+          .oly-party-body { grid-template-columns: minmax(0,1fr); gap: 22px; }
+          .oly-roster, .oly-focus { padding: 0; border: none; }
+          .oly-focus { grid-row: 1; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+          .oly-identity { gap: 14px; margin-bottom: 14px; }
+          .oly-medal { width: 120px; height: 122px; }
+          .oly-medal > :last-child { transform: scale(.78); }
+          .oly-party-head h2 { width: 100%; }
+          .oly-party-head { gap: 6px 14px; }
+          .oly-party-head span:first-of-type { margin-left: 0; }
+          .oly-member { padding: 11px 6px; gap: 8px; }
+        }
         .olympus-summit {
           width: min(40%, 348px); aspect-ratio: 3;
           background: var(--ui-text-primary);
@@ -606,12 +782,13 @@ function OlympusPage({ ctx, connectionId }) {
           children: item.label + ' · New run succeeded'
         }, item.key))
       }) : null,
-      data.routine_history ? jsxs('nav', { className: 'olympus-nav', 'aria-label': 'Olympus views', children: [
-        jsx('button', { type: 'button', 'aria-pressed': !historyOpen, onClick: () => setHistoryOpen(false),
-          children: 'Agents' }),
-        jsx('button', { type: 'button', 'aria-pressed': historyOpen, onClick: () => setHistoryOpen(true), children: 'Routine history' })
-      ] }) : null,
-      historyOpen && data.routine_history
+      jsx('nav', { className: 'olympus-nav', 'aria-label': 'Olympus views',
+        children: ['Agents', 'Pantheon', ...(data.routine_history ? ['Routine history'] : [])].map(label =>
+          jsx('button', { type: 'button', 'aria-pressed': view === label, onClick: () => setView(label), children: label }, label))
+      }),
+      view === 'Pantheon' ? jsx(Appearance.Provider, { value: { visible, connectionId }, children:
+        jsx(Pantheon, { agents: data.agents?.agents || [], board: data.pantheon, party, setParty, stale: !!error })
+      }) : view === 'Routine history' && data.routine_history
         ? jsx(Appearance.Provider, { value: { visible, connectionId }, children:
           jsx(RoutineHistory, { history: data.routine_history, agents: data.agents?.agents || [] })
         })
