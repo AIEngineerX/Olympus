@@ -46,7 +46,7 @@ Hermes avatars and original mythological artwork after reviewing the early icons
 
 ## Release progress
 
-18 December 2026 · **2.2.0 on main, awaiting release** · [Release gates](RELEASE.md)
+18 December 2026 · **Olympus 2.2.0** · [Release gates](RELEASE.md)
 
 | Phase | In this candidate | Still open |
 | --- | --- | --- |

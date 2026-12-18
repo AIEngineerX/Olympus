@@ -4,7 +4,9 @@ All notable changes to Olympus are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] — 2.2.0
+## [Unreleased]
+
+## [2.2.0] - 2026-12-18
 
 ### Upgrading from 2.1.1
 
@@ -433,7 +435,8 @@ credentials, or config.
 - `verify` workflow runs backend compile, backend unit tests, frontend parse,
   whitespace check, and the visual smoke on push and pull request.
 
-[Unreleased]: https://github.com/AIEngineerX/Olympus/compare/v2.1.1...HEAD
+[Unreleased]: https://github.com/AIEngineerX/Olympus/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/AIEngineerX/Olympus/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/AIEngineerX/Olympus/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/AIEngineerX/Olympus/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/AIEngineerX/Olympus/compare/v2.0.0...v2.0.1

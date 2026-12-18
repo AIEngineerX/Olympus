@@ -2,7 +2,7 @@
 
 See which [Hermes](https://github.com/NousResearch/hermes-agent) agent needs you and why. **Needs you** brings together blocked tasks, failed or late jobs, stalled workers and offline gateways across profiles.
 
-**Olympus 2.2.0 is on main and awaiting release.** Pin agents, follow retries over seven days and see when a job ran but its message failed to send. [Release notes](CHANGELOG.md) · [Verification and limits](PRODUCT.md#release-progress)
+**New in Olympus 2.2.0** — Pin agents, follow retries over seven days and see when a job ran but its message failed to send. [Release notes](CHANGELOG.md) · [Verification and limits](PRODUCT.md#release-progress)
 
 ![Dashboard showing the incident queue above seven agents and their weekly run history](screenshots/agents.png)
 
@@ -10,7 +10,7 @@ See which [Hermes](https://github.com/NousResearch/hermes-agent) agent needs you
 
 Use **Hermes Agent 0.21.7 or newer**. Run `hermes plugins list` to check your installed Olympus version. No frontend build is required.
 
-> **Keep controls off on Olympus 2.1.1.** The catalog still installs this version. [Set `controls: false`](#controls-and-privacy) before installing from the catalog or upgrading from 2.1.1. Close old Olympus tabs. A copied job ID can target the wrong profile on 2.1.1.
+> **Keep controls off on Olympus 2.1.1.** Check the version offered in the catalog. [Set `controls: false`](#controls-and-privacy) before installing or upgrading from 2.1.1. Close old Olympus tabs. A copied job ID can target the wrong profile on 2.1.1.
 >
 > Before turning controls back on, upgrade Olympus, reload the gateway and dashboard, and confirm that `hermes plugins list` shows **2.2.0 or newer**.
 
@@ -24,7 +24,7 @@ hermes plugins list
 
 For a fresh catalog install, use `hermes plugins install olympus` as the first command. Keep controls disabled on 2.1.1.
 
-**Already installed?** Use `hermes plugins update olympus`. Catalog installs follow the reviewed version, so wait for the catalog to list 2.2.0 or newer before upgrading through it. Unpinned Git installs follow their tracked branch.
+**Already installed?** Use `hermes plugins update olympus`. Catalog installs follow the reviewed version. Check that the catalog lists 2.2.0 or newer before upgrading through it. Unpinned Git installs follow their tracked branch.
 
 - **Hermes Desktop** — Enable Olympus in **Hermes Market → Plugins → Installed**. Older builds may show **Capabilities → Plugins**. Check that the gateway has reloaded after an upgrade. Closing the window can leave it running.
 - **Legacy web dashboard** — Run `hermes dashboard` and open [Olympus on localhost](http://127.0.0.1:9119/olympus). If you see only a basic roster, check that the plugin is enabled and restart the dashboard. [Backend troubleshooting](dashboard/docs/HERMES_BACKEND_PLUGIN_COMPATIBILITY.md)
