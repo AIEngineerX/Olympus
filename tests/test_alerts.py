@@ -96,7 +96,7 @@ class AlertsTest(unittest.TestCase):
         for raw in ("job-err", "digest", "stuck task", "sess-raw-xyz", "Traceback", "Pick a database"):
             self.assertNotIn(raw, texts)
         self.assertIn("timeout (details hidden)", texts)
-        self.assertIn("is waiting on your answer", texts)
+        self.assertIn("Answer needed · Task ", texts)
         self.assertIn("Gateway is not running for Default: 3 scheduled jobs and 1 ready task wait on it. Start it with: hermes gateway start", texts)
         by_key = {alert["key"].split(":")[0]: alert for alert in alerts}
         self.assertEqual(by_key["answer"]["severity"], "critical")

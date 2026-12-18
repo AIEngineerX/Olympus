@@ -27,7 +27,7 @@ version are in [verify.yml](.github/workflows/verify.yml).
 | Backend | Run the suite below with standalone Python and again with Hermes Python. The five live gateway cases must run in both. Only the reciprocal platform configuration tests may skip. |
 | Browser | `npx playwright install chromium` and `npm run test:visual`. Check keyboard, touch, reduced motion, privacy and overflow at desktop and 390 px. |
 | Host | Run `hermes plugins validate <plugin-dir>` on the package. Review capabilities, security findings and private imports against the previous release. |
-| Live | Follow [SECURITY.md](SECURITY.md). Run `npm run test:compat`, `test:live`, `test:security` and `test:performance` with `npm run`. Verify the API actually returns 2xx. Run `npm run test:desktop` and distinguish preflight from native app coverage. |
+| Live | Follow [SECURITY.md](SECURITY.md). Run `npm run test:compat`, `test:live`, `test:security` and `test:performance` with `npm run`. Verify the API actually returns 2xx. Run [Desktop preflight](dashboard/docs/HERMES_DESKTOP_INTEGRATION.md#preflight) on the installed candidate. Record native app coverage separately. |
 
 For the backend, set `HERMES_SOURCE` to the pinned checkout. Install with
 `uv sync --project <source> --frozen --no-dev --extra web --python 3.14`.
@@ -44,6 +44,10 @@ Without a Hermes runtime, local discovery can skip integration tests. That
 run cannot qualify a candidate. If Windows maps `python3` to the Store, use
 `python -m py_compile dashboard/plugin_api.py`, the suite above,
 `node --check dashboard/dist/index.js` and `git diff --check`.
+
+For visible changes, [refresh the gallery](CONTRIBUTING.md#refresh-the-readme-images).
+Compare the README with the installed package. Check that all relative links
+resolve and the examples reflect current controls, labels and alert states.
 
 ## 3. Rehearse installation and recovery
 

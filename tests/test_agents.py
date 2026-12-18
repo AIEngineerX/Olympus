@@ -158,7 +158,7 @@ class GatewayAgentsTest(AgentsHome):
         self.assertEqual(rows["Qa"]["current"]["label"], "Run the regression suite")
         self.assertEqual(rows["Qa"]["helpers"]["workers"], 1)
         self.assertFalse(rows["Qa"]["live"])  # a stalled worker is not working
-        self.assertEqual(rows["Coder"]["status_reason"], "Pick a database is waiting on your answer")
+        self.assertEqual(rows["Coder"]["status_reason"], "Answer needed · Pick a database")
         self.assertEqual(scan["agents"]["summary"], {"agents": 6, "working": 1, "need_you": 5, "queue": 7, "unattributed": 1})
         # The tool the live session called last is what the agent is doing now.
         self.assertEqual(default["current"]["tool"], "web_search")
@@ -190,7 +190,7 @@ class GatewayAgentsTest(AgentsHome):
         self.assertEqual(answer["actions"][0]["target"], {"kind": "task", "ref": "t-answer", "board": "default", "status": "blocked", "name": "Pick a database"})
         self.assertEqual(answer["since"], iso(int(self.now) - 7200))  # when it blocked, not when it was created
         self.assertEqual([a["id"] for a in stalled["actions"]], ["reclaim", "reassign"])
-        self.assertIn("heartbeat stale", stalled["detail"])
+        self.assertIn("heartbeat is stale", stalled["detail"])
         self.assertEqual(cron_failed["actions"], [])
         self.assertEqual(cron_failed["detail"], "provider timeout")
         self.assertEqual(cron_failed["link"], "/cron")
@@ -215,7 +215,7 @@ class AgentsTest(AgentsHome):
         self.assertIn("hermes -p <profile> gateway start", text)
         answer = next(item for item in payload["needs_you"] if item["kind"] == "answer")
         hidden = plugin_api.safe_id("t-answer", "task")
-        self.assertEqual(answer["title"], f"Task {hidden[5:9]} is waiting on your answer")
+        self.assertEqual(answer["title"], f"Answer needed · Task {hidden[5:9]}")
         failed = next(item for item in payload["needs_you"] if item["kind"] == "cron_failed")
         self.assertRegex(failed["title"], r"^Job [0-9a-f]{4} failed on its last run$")
         labels = [row["label"] for row in payload["agents"]["agents"]]

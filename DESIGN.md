@@ -102,7 +102,9 @@ the inspector sitting beside the roster.
   check and link to Routines on Desktop or Cron on the dashboard. Keep
   noncritical setup findings in expandable Advice. A later confirmed
   successful run of the same job can show a single recovery message.
-- **Inspector:** side panel with title row, setup line and controls; Needs
+- **Inspector** opens full screen at 1140 px and below with a Back button.
+  The roster becomes cards at 720 px and below. Wider layouts keep a side
+  panel with a title row, setup line and controls. Sections include Needs
   you, Now (timeline), Scheduled, Kanban, How it's working; a footer of tokens
   per day, Kanban worker success and your fixes.
 - **Performance:** a fleet line with its comparison to the window before,

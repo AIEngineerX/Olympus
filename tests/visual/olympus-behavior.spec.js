@@ -155,13 +155,13 @@ test.describe("Olympus behaviour", () => {
 
   test("answering a waiting agent posts the answer, unblocks the task and logs it", async ({ page }) => {
     await openPage(page, { state: "noisy" });
-    const item = bannerItem(page, "waiting on your answer");
+    const item = bannerItem(page, "Answer needed");
     await item.getByRole("button", { name: "Answer" }).click();
 
     const popover = page.getByRole("dialog", { name: /^Answer:/ });
     await expect(popover.locator(".olympus-popover-question")).toHaveText("Should the study cover the US only, or the US and the EU? The brief mentions both.");
     await expect(popover).toContainText("The agent asked");
-    await expect(popover).toContainText("Post your answer on Which market should the pricing study cover? as a comment and move it back to ready for Researcher.");
+    await expect(popover).toContainText("Post your answer as a comment on “Which market should the pricing study cover?” and move the task back to Ready for Researcher.");
     const confirm = popover.getByRole("button", { name: "Confirm" });
     await expect(confirm).toBeDisabled();
     await popover.getByRole("textbox", { name: "Your answer" }).fill("Cover the EU market first.");
@@ -355,9 +355,17 @@ test.describe("Olympus behaviour", () => {
     await expect(page.locator(".olympus-inspector")).toBeVisible();
   });
 
+  test("the current roster distinguishes a failed delivery from a failed run", async ({ page }) => {
+    await openPage(page, { state: "noisy", agent: "profile:writer" });
+    const incident = page.locator(".olympus-inspector .olympus-incident").first();
+    await expect(incident).toContainText("Delivery failed", { timeout: 3000 });
+    await expect(incident).toContainText("Publish changelog");
+    await expect(incident.getByRole("link", { name: "Open Cron" })).toBeVisible();
+  });
+
   test("older payloads cannot offer cron writes on the roster or after polling", async ({ page }) => {
     await page.clock.install();
-    await openPage(page, { state: "noisy", agent: "profile:writer" });
+    await openPage(page, { state: "legacy-cron", agent: "profile:writer" });
     const row = page.locator('tr[data-agent="profile:writer"]');
     const inspector = page.locator(".olympus-inspector");
     await expect(inspector.getByRole("link", { name: "Open Cron" }).first()).toBeVisible();
@@ -394,7 +402,7 @@ test.describe("Olympus behaviour", () => {
     await openPage(page, { state: "noisy", controls: "off" });
     await expect(page.locator(".olympus-banner .olympus-button")).toHaveCount(0);
     await expect(page.locator(".olympus-roster .olympus-button")).toHaveCount(0);
-    await expect(bannerItem(page, "waiting on your answer").getByRole("link", { name: "Open Kanban" })).toBeVisible();
+    await expect(bannerItem(page, "Answer needed").getByRole("link", { name: "Open Kanban" })).toBeVisible();
     await expect(page.locator(".olympus-controls-off")).toContainText("dashboard.olympus.controls: false");
     expect(await writes(page)).toEqual([]);
   });

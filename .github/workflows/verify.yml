@@ -24,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -66,8 +67,17 @@ jobs:
         run: ./${{ matrix.hermes }} tests/hermes_cron_contract.py
       - name: Frontend parses
         run: node --check dashboard/dist/index.js
-      - name: Whitespace check
-        run: git diff --check
+      - name: Check installed Desktop files
+        env:
+          HERMES_HOME: ${{ runner.temp }}/olympus-preflight
+          HERMES_DESKTOP_PYTHON: ${{ github.workspace }}/${{ matrix.hermes }}
+          PYTHONPATH: ${{ github.workspace }}/.hermes-source
+        run: |
+          git archive --format=zip --prefix=plugins/olympus/ -o candidate.zip HEAD
+          python -m zipfile -e candidate.zip "${{ runner.temp }}/olympus-preflight"
+          npm run test:desktop
+      - name: Check committed whitespace
+        run: git diff --check HEAD^ HEAD
       - name: Visual smoke
         run: npm run test:visual
       - uses: actions/upload-artifact@v4

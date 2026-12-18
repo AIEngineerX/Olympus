@@ -1,9 +1,5 @@
 # Product
 
-## Register
-
-product
-
 ## Users
 
 Hermes operators who run several agents (profiles) with cron jobs, Kanban
@@ -26,13 +22,23 @@ NousResearch/hermes-agent issues (all 17,003 read by title and body on
 | Cost per job or task | #106615, #107744, #131119 (7 people) | Spend per cron job in Checks |
 | Which subagents are still running, on what, and how far a batch is | #143077, #132468, #58725 (3 people, 0 to 1 comments each): a **bet**, not a counted problem | Live view: lanes of open runs with their subagents, last tool, tasks done of dispatched |
 | Keeping every agent in view while working in other windows | No Hermes user has asked (#58725, 0 reactions). Analogy only: always-visible agent views for other tools are the most adopted pattern (pixel-agents 9,985 stars, Star-Office-UI 7,547, clawd-on-desk 6,589 on 2026-10-30). A **bet** approved by the owner | Pop out: the roster in a small always-on-top window |
-| Reading the whole fleet from across a room, with motion only where an agent is really working | No Hermes user has asked. Same analogy as Pop out: the pixel-office views win on ambient presence (every agent in one frame, each with a place, motion only on real work). The owner said no to an office itself. A **bet** approved by the owner, with the anti-slop rules in `docs/superpowers/plans/2026-10-31-floor-view.md` | Floor: every agent at a fixed place, pulses from recorded tool calls, subagents joined to their agent; also a popout mode |
+| Reading the whole fleet from across a room, with motion only where an agent is really working | No Hermes user has asked. Same analogy as Pop out: the pixel-office views win on ambient presence (every agent in one frame, each with a place, motion only on real work). The owner said no to an office itself. A **bet** approved by the owner, with the motion rules in [Design](DESIGN.md#5-components) | Floor: every agent at a fixed place, pulses from recorded tool calls, subagents joined to their agent; also a popout mode |
 
-Not possible as a plugin: approvals nobody sees (#133514, about 73 people).
-Hermes keeps pending approvals in gateway memory, with no table or API to read.
+## Release progress
 
-Status: **useful: unproven.** No operator outside this project has used
-Olympus on their own agents yet.
+18 December 2026 · **2.1.2 candidate** · [Release gates](RELEASE.md)
+
+| Phase | In this candidate | Still open |
+| --- | --- | --- |
+| 0 · Validate the need | Isolated installations and native Windows Desktop checks | Compare with Hermes Inbox and Webapp. No independent operator has validated usefulness on their own fleet. |
+| 1 · Diagnose scheduled work | Execution and delivery failures, a recovery notice, light and dark layouts, reduced motion and a narrower phone queue | Per-attempt history, missed slots and intentional suppression need separate evidence. A successful rerun cannot prove the original message arrived. |
+| 2 · Act safely | Confirmed Kanban actions and read-only job monitoring | Verify changed claims, partial answers and audit failures. Cron writes require an atomic host check of profile, revision and state. |
+| 3 · Understand workers | Real gateway checks, recent activity and stall warnings | Separate capacity waits from worker loss. Reconcile finished tasks with sessions that remain open. |
+| 4 · Route decisions | Approvals stay in Hermes | Require verified cross-profile routing, permission checks and settlement before considering a handoff. |
+
+Prioritize independent validation before adding controls. Compare time to
+identify the responsible profile and choose the right action, including
+whether anyone would duplicate a delivery or act on the wrong profile.
 
 ## Product Purpose
 
@@ -54,7 +60,7 @@ what do I do about it?
 - The agent inspector: recent activity, scheduled jobs, Kanban work, how the
   agent works, and whether your fixes worked.
 - Performance: run success, run time, tool failures and cost per agent, with
-  every run open step by step.
+  a timeline for runs that have recorded steps.
 - Confirmed, logged Kanban controls through Hermes. Answer, retry, reclaim,
   reassign or assign a task. `dashboard.olympus.controls: false` turns them off.
 - Scheduled job monitoring and a link to Hermes Cron for changes.
@@ -74,11 +80,9 @@ what do I do about it?
 
 ## Brand Personality
 
-Calm, certain, exact. Like an oracle that is always right and never loud.
-
-The interface is quiet product UI in the spirit of Linear and Stripe: flat,
-precise, legible at a distance. Its Olympus identity is a whisper: a laurel
-mark beside a serif wordmark and a single Greek-key rule.
+Use the summit and laurel crest, the host display font and a plain hairline.
+Lead with the affected agent, what happened and the safest next action.
+State uncertainty when Hermes lacks evidence.
 
 ## Anti-references
 
@@ -110,5 +114,5 @@ mark beside a serif wordmark and a single Greek-key rule.
 
 WCAG 2.2 AA for contrast, keyboard and focus. The roster is fully keyboard
 operable (arrows, Enter, Esc). Status is never colour alone: every pill has a
-word. Motion is limited to the live dot and short state transitions, and
-respects reduced-motion preferences.
+word. Active markers and recorded events follow the [motion rules](DESIGN.md#5-components).
+Reduced motion keeps the same information visible.

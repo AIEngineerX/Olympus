@@ -6,8 +6,11 @@ the public internet.
 
 ## Current posture
 
-- Olympus never writes Hermes files or databases; every Hermes store is opened
-  with a read-only SQLite connection or read as a file.
+- Olympus opens Hermes stores read-only. Its optional alert installer copies
+  `olympus_alerts.py` into the selected home’s `scripts/` directory.
+- Hermes flags the helper for environment-configured channels as private.
+  Without it, only channels explicitly enabled in configuration are visible.
+  Olympus does not open profile `.env` files.
 - Olympus reads cron state and links to Hermes Cron. It never sends cron
   mutations. Even if controls are enabled, `GET /resolve?kind=cron` refuses
   old control requests and `POST /actions` rejects new cron log entries.

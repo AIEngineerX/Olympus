@@ -5,7 +5,7 @@ Olympus is a dashboard tab (`dashboard/dist/*`) plus a FastAPI router
 
 ## When Hermes mounts the Olympus API
 
-Verified on Hermes v0.21.7 and v1.0.6 (`hermes_cli/web_server_dashboard.py`,
+Verified on Hermes v0.21.7, v1.0.6 and v1.0.7 (`hermes_cli/web_server_dashboard.py`,
 `_plugin_api_mount_skip_reason`):
 
 | Plugin source | Python `api` imported? |

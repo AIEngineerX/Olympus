@@ -1430,7 +1430,7 @@
   }
 
   // ---------------------------------------------------------------------
-  // Live: every open run and its subagents, read again every five seconds.
+  // Live: open runs active in the last ten minutes and their subagents, refreshed every five seconds.
   // One lane per agent with an open run; a run is two levels deep (the run,
   // then the subagents delegate_task opened under it), so each lane is a
   // short tree, not a graph. The backend orders lanes by what needs eyes

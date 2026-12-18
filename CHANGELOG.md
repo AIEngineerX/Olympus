@@ -21,6 +21,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Kanban questions start with “Answer needed”. Confirmation explains that
+  Hermes posts a comment and moves the task back to Ready.
 - Cron alerts now use the same short job label and diagnosis as Needs you.
   A delivery failure no longer suppresses a later run failure.
 - On small screens, Needs you shows one item first so agents stay in view.

@@ -29,7 +29,7 @@
    and schedule it in Hermes Cron as a no-agent job.
 
 Olympus reads local Hermes state (sessions, Kanban, cron, config, log tails)
-and never writes Hermes files or databases. For cron changes use **Open Cron**
+without modifying those stores directly. For cron changes use **Open Cron**
 and verify the profile and job in Hermes. Kanban actions require confirmation
 and use the Hermes API. To turn them off, or to show session titles,
 task titles, cron names, model labels and paths on a private machine (hidden by
@@ -39,8 +39,8 @@ default), set this in `config.yaml`:
 dashboard:
   olympus:
     controls: false            # no controls
-    expose_local_labels: true  # show local labels
+    expose_local_labels: false # change to true only on a private machine
 ```
 
 Olympus' own data lives in `$HERMES_HOME/plugin-data/olympus/`. Keep the Hermes
-dashboard on localhost; do not expose it to the internet.
+dashboard on localhost. The alert installer also writes the script described above.

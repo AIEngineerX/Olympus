@@ -16,15 +16,13 @@ to the same backend (`dashboard/plugin_api.py`).
   `@hermes/plugin-sdk`, `react` and `react/jsx-runtime`, so it uses
   `jsx()`/`jsxs()` instead of JSX.
 
-## What the SDK allows (Hermes v0.22.5)
+## Host boundaries
 
-- `ctx.rest(path)` reaches `/api/plugins/olympus/...` only. The page cannot
-  call Hermes' own `/api/cron/...` or Kanban routes the way the web tab does.
-- `host.request(method, params)` is the gateway's JSON-RPC. `cron.manage`
-  supports list, add, remove, pause and resume; it has no "run now".
-  `kanban.run` is internal to the dispatcher and not usable from a page.
-- `ctx.runAction(id)` opens allow-listed Desktop pages. Olympus uses
-  `nav.cron`, `nav.profiles`, `nav.capabilities` and `nav.settings`.
+The [Desktop entry](../../desktop/plugin.js) registers a sidebar item and
+the `/olympus` route. It reads Olympus data through `ctx.rest` and uses
+`ctx.runAction` for Routines, Profiles, Capabilities and Settings. Scheduled
+jobs stay read-only in both hosts. The dashboard can also confirm Kanban
+changes through Hermes. Desktop does not expose those controls.
 
 ## What the page shows today
 
@@ -34,13 +32,23 @@ fix tracking. Spend and backlog triage follow. The plugin never changes
 scheduled jobs. A newer, confirmed successful run can show a short recovery
 notice. That message describes execution and makes no claim of delivery.
 
-## Next
+## Cron safety
 
 Keep cron changes in Hermes Cron. Restoring controls requires host-side
 checks for the exact profile, job revision and state at execution.
 
 ## Preflight
 
+Install the candidate in a disposable `HERMES_HOME` first. Set
+`HERMES_DESKTOP_PYTHON` to the host interpreter for version and dependency
+checks. Without it the script checks the CLI on PATH. Optionally set
+`HERMES_DESKTOP_APP` to verify the application path.
+
 ```bash
 npm run test:desktop
 ```
+
+This checks the installed manifest, Desktop entry and backend against the
+checkout, parses the ES module and checks the Hermes version. Open Desktop
+separately to verify loading, recovery, focus and the Routines handoff.
+See the [Windows recovery capture](../../screenshots/desktop.png).

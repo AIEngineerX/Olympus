@@ -545,7 +545,7 @@ def build_evidence_sources(profiles: List[Dict[str, Any]], sessions: List[Dict[s
                 "optional_trust_metadata",
                 "optional_scan_metadata",
             ],
-            "redaction": "Only local hub metadata presence and counts are shown in Phase 0.",
+            "redaction": "Only local hub metadata presence and counts are shown.",
             "read_failures": int(hub_lock.exists() and hub_installed_count is None),
             "recommended_view": "/skills",
         },
@@ -2508,7 +2508,7 @@ def task_stale_reason(task: Dict[str, Any], now: Optional[float] = None) -> Opti
         if heartbeat:
             ts = datetime.fromisoformat(str(heartbeat).replace("Z", "+00:00")).timestamp()
             if now - ts > KANBAN_HEARTBEAT_STALE_SECONDS:
-                return "heartbeat stale"
+                return "heartbeat is stale"
     except Exception:
         pass
     try:
@@ -3500,7 +3500,7 @@ def task_actions(task: Dict[str, Any], who: str, now: float) -> List[Dict[str, A
     target = {"kind": "task", "ref": task["id"], "board": task["board"], "status": task.get("status"), "name": title}
     status = task.get("status")
     if status == "blocked" and task.get("block_kind") == "needs_input":
-        return [{**_action("answer", target, f"Post your answer on {title} as a comment and move it back to ready for {who}."),
+        return [{**_action("answer", target, f"Post your answer as a comment on “{title}” and move the task back to Ready for {who}."),
                  "question": task.get("block_reason")}]
     if status == "blocked":
         return [
@@ -3642,7 +3642,7 @@ def build_needs_you(
         if status == "blocked" and kind == "needs_input":
             queue.append(_queue_item(
                 f"answer:{task['id']}", "answer", "critical", agent,
-                f"{title} is waiting on your answer",
+                f"Answer needed · {title}",
                 task.get("block_reason") or "The agent stopped on a question only you can answer. Open the task in Kanban to read it.",
                 task.get("blocked_at") or task.get("created_at"), actions, "/kanban",
             ))
@@ -3650,7 +3650,7 @@ def build_needs_you(
             queue.append(_queue_item(
                 f"stalled:{task['id']}", "stalled", "critical", agent,
                 f"Worker stalled on {title}",
-                f"The worker's {stale}. Reclaim it to free the task, or give the task to another agent.",
+                f"The worker's {stale}. Reclaim the task or give it to another agent.",
                 task.get("last_heartbeat_at") or task.get("started_at"), actions, "/kanban",
             ))
         elif status == "blocked" and kind == "capability":
@@ -4975,8 +4975,8 @@ def build_alerts(scan: Dict[str, Any], history: Dict[str, Any], now: Optional[fl
     for task in tasks:
         if task.get("status") == "blocked" and task.get("block_kind") == "needs_input":
             title = display_name(task.get("title"), str(task.get("id")), "Task")
-            question = task.get("block_reason") or "Open it in Kanban to read the question"
-            add(f"answer:{task.get('id')}", "critical", f"{title} is waiting on your answer ({task.get('assignee')}): {question}.")
+            question = task.get("block_reason") or "Open the task in Kanban to read the question."
+            add(f"answer:{task.get('id')}", "critical", f"Answer needed · {title} ({task.get('assignee')}) — {question}")
         if task_stale_reason(task, now):
             add(f"worker-stalled:{task.get('id')}", "critical", f"Kanban worker stalled on {task.get('title')} ({task.get('assignee')}): {task_stale_reason(task, now)}.")
 
@@ -5135,7 +5135,7 @@ def performance_day(day: str, agent: Optional[str] = None) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Live: every open run, its subagents, and the last minute of tool calls.
+# Live: recently active open runs, their subagents and the last minute of tool calls.
 #
 # A Hermes run is two levels deep by default: the parent session and the
 # subagent sessions delegate_task opened under it (``parent_session_id``,
@@ -5521,7 +5521,7 @@ def build_live(profiles: List[Dict[str, Any]], now: Optional[float] = None) -> D
 
 @router.get("/live")
 def live() -> Dict[str, Any]:
-    """Every open run with its subagents, for the Live view (polled every five seconds)."""
+    """Open runs active in the last ten minutes and their subagents, polled every five seconds."""
     refresh_expose_local_labels()
     started_at = time.perf_counter()
     profiles = collect_profiles()

@@ -17,7 +17,7 @@
 - [ ] `npm run test:visual`
 - [ ] `npm run test:live` when live data paths, layout, routes, or plugin mounting changed
 - [ ] `npm run test:security` when payload shape, redaction, labels, config, skills, or evidence sources changed
-- [ ] Exercised any changed data path against a real `$HERMES_HOME` (or fixture) — no mocks
+- [ ] Exercised any changed data path in an isolated Hermes home
 
 ## Safety & privacy checklist
 
@@ -25,7 +25,7 @@
 - [ ] No secrets in responses (untrusted text runs through `redact_text`)
 - [ ] No local paths in public responses; no shell execution from request paths
 - [ ] Local labels stay hidden unless `dashboard.olympus.expose_local_labels: true`
-- [ ] HermesOS assumptions (schemas/env vars/paths) validated against the real source
+- [ ] Hermes schemas, environment variables and paths verified against the tested version
 
 ## Notes
 
