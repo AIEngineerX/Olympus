@@ -33,7 +33,10 @@ class AgentsHome(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name)
-        self.saved = {key: os.environ.get(key) for key in ("HERMES_HOME", "HERMES_KANBAN_HOME")}
+        self.saved = {key: os.environ.get(key) for key in (
+            "HERMES_HOME", "HERMES_KANBAN_HOME", "HERMES_KANBAN_BOARD", "HERMES_KANBAN_DB")}
+        os.environ.pop("HERMES_KANBAN_BOARD", None)
+        os.environ.pop("HERMES_KANBAN_DB", None)
         self.addCleanup(self.cleanup_home)
         os.environ["HERMES_HOME"] = str(self.home)
         os.environ["HERMES_KANBAN_HOME"] = str(self.home)
@@ -208,6 +211,7 @@ class AgentsTest(AgentsHome):
     def test_party_counts_only_this_board_and_keeps_hidden_profiles_private(self):
         other = self.home / "kanban" / "boards" / "second"
         other.mkdir(parents=True)
+        (other / "board.json").write_text("{}")
         with closing(sqlite3.connect(other / "kanban.db")) as con, con:
             con.execute("CREATE TABLE tasks(id TEXT, status TEXT, assignee TEXT, created_at INTEGER)")
             con.execute("INSERT INTO tasks VALUES ('secret', 'running', 'coder', 1)")
@@ -225,6 +229,8 @@ class AgentsTest(AgentsHome):
         party = plugin_api.overview()["pantheon"]
         self.assertEqual(sum(a["blocked"] for a in party["loads"].values()), 0)
         self.assertNotIn("second", json.dumps(party))
+        (other / "board.json").unlink()
+        self.assertEqual(plugin_api.overview()["pantheon"]["host_running"], 1)
 
     def test_party_skill_evidence_is_private_scoped_and_rechecked(self):
         for name in ("ops", "writer"):
@@ -255,6 +261,85 @@ class AgentsTest(AgentsHome):
         with closing(sqlite3.connect(self.home / "kanban.db")) as con, con:
             con.execute("UPDATE tasks SET status = 'running' WHERE id = 't-orphan'")
         self.assertEqual(plugin_api.overview()["pantheon"]["handoffs"], [])
+
+    def test_party_respects_board_selection_and_database_pins(self):
+        other = self.home / "kanban" / "boards" / "second"
+        other.mkdir(parents=True)
+        (other / "board.json").write_text('{"name":"Private board"}')
+        with closing(sqlite3.connect(other / "kanban.db")) as con, con:
+            con.execute("CREATE TABLE tasks(id TEXT, status TEXT, assignee TEXT, created_at INTEGER)")
+            con.execute("INSERT INTO tasks VALUES ('other', 'ready', 'coder', 1)")
+        current = self.home / "kanban" / "current"
+        for board, selected, pin, expected in (
+            (" SECOND ", "default", "", 0),
+            ("", "\ufeffsecond", "", 0),
+            ("second", "second", str(self.home / "kanban.db"), 1),
+            ("default", "default", str(other / "kanban.db"), 0),
+            ("second", "default", str(self.home / "unknown.db"), None),
+            ("", "default", "~missing-olympus-test-user/kanban.db", None),
+        ):
+            with self.subTest(board=board, selected=selected, pin=pin):
+                current.write_text(selected, encoding="utf-8")
+                os.environ["HERMES_KANBAN_BOARD"] = board
+                os.environ["HERMES_KANBAN_DB"] = pin
+                result = plugin_api.overview()["pantheon"]
+                self.assertEqual(result.get("running"), expected)
+                self.assertEqual(result["available"], expected is not None)
+                self.assertNotIn("Private board", json.dumps(result))
+        self.assertFalse((self.home / "unknown.db").exists())
+
+    def test_party_requires_unique_local_skill_names(self):
+        for category in ("internal", "market"):
+            folder = self.home / "skills" / category / "fact-check"
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").write_text("---\nname: fact-check\n---\nVerify claims.")
+        with closing(sqlite3.connect(self.home / "kanban.db")) as con, con:
+            con.execute("ALTER TABLE tasks ADD COLUMN skills TEXT")
+            con.execute("""UPDATE tasks SET assignee='coder', skills='["fact-check"]' WHERE id='t-orphan'""")
+        task, = plugin_api.overview()["pantheon"]["handoffs"]
+        self.assertNotIn("profile:default", task["matches"])
+
+    def test_party_disabling_one_skill_preserves_other_matches(self):
+        for skill in ("research", "fact-check"):
+            folder = self.home / "skills" / skill
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").write_text(f"---\nname: {skill}\n---\nVerify claims.")
+        with closing(sqlite3.connect(self.home / "kanban.db")) as con, con:
+            con.execute("ALTER TABLE tasks ADD COLUMN skills TEXT")
+            con.execute("""UPDATE tasks SET assignee='coder', skills='["research","fact-check"]' WHERE id='t-orphan'""")
+        for setting in (" [research]", "\n    - research"):
+            with self.subTest(setting=setting):
+                (self.home / "config.yaml").write_text("skills:\n  disabled:" + setting + "\n")
+                task, = plugin_api.overview()["pantheon"]["handoffs"]
+                self.assertEqual(task["matches"]["profile:default"], [1])
+
+    def test_party_owner_change_invalidates_hidden_handoff(self):
+        with closing(sqlite3.connect(self.home / "kanban.db")) as con, con:
+            con.execute("ALTER TABLE tasks ADD COLUMN skills TEXT")
+            con.execute("""UPDATE tasks SET assignee='coder', skills='["research"]' WHERE id='t-orphan'""")
+        before, = plugin_api.overview()["pantheon"]["handoffs"]
+        (self.home / "profiles" / "coder").rename(self.home / "profiles" / "zzz")
+        with closing(sqlite3.connect(self.home / "kanban.db")) as con, con:
+            con.execute("UPDATE tasks SET assignee='ops' WHERE id='t-orphan'")
+        after, = plugin_api.overview()["pantheon"]["handoffs"]
+        self.assertEqual(before["source"], after["source"])
+        self.assertNotEqual(before["ref"], after["ref"])
+        self.assertNotIn("ops", json.dumps(after))
+
+    def test_party_distinguishes_unowned_work_from_a_profile_named_unassigned(self):
+        (self.home / "profiles" / "coder").rename(self.home / "profiles" / "unassigned")
+        self.configure(expose_local_labels=True)
+        with closing(sqlite3.connect(self.home / "kanban.db")) as con, con:
+            con.execute("ALTER TABLE tasks ADD COLUMN skills TEXT")
+            con.execute("""UPDATE tasks SET skills='["research"]' WHERE id='t-orphan'""")
+        party = plugin_api.overview()["pantheon"]
+        self.assertEqual(party["loads"]["profile:unassigned"]["ready"], 0)
+        self.assertEqual(party["handoffs"], [])
+        with closing(sqlite3.connect(self.home / "kanban.db")) as con, con:
+            con.execute("UPDATE tasks SET assignee='unassigned' WHERE id='t-orphan'")
+        assigned = plugin_api.overview()["pantheon"]
+        self.assertEqual(assigned["loads"]["profile:unassigned"]["ready"], 1)
+        self.assertEqual(assigned["handoffs"][0]["source"], "profile:unassigned")
 
     def test_party_does_not_invent_limits_or_idle_workers(self):
         data = plugin_api.overview()["pantheon"]

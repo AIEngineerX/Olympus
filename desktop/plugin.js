@@ -399,7 +399,7 @@ function Handoff({ tasks, selected, choose, candidates, scope, board, constraint
     jsx('p', { children: agent.label + ' · ' + (count - missing(agent).length) + ' / ' + count + ' local skills' }),
     jsx('h4', { children: scope }),
     constraint ? jsx('strong', { className: 'oly-limit', children: constraint }) :
-      fit ? jsx('p', { children: fit.a.label + ' matches all listed skills and has a free profile slot.' }) :
+      fit ? jsx('p', { children: fit.a.label + ' has all listed skill folders and a free profile slot.' }) :
       rows.length ? jsx('p', { children: 'No clear match. Check the skills and limits below.' }) : null,
     rows.map(({ a, used, limit, full, gaps }) =>
       jsxs('div', { className: 'oly-match', children: [
@@ -434,7 +434,8 @@ function Pantheon({ ctx, agents, board, party, setParty, stale }) {
   const roster = agents.filter(a => a.pin_key).sort((a, b) => a.label.localeCompare(b.label))
   const team = roster.filter(member)
   const bench = roster.filter(a => !member(a))
-  const agent = roster.find(a => a.pin_key === selection) || team[0] || bench[0]
+  const selected = roster.find(a => a.pin_key === selection)
+  const agent = selected || team[0] || bench[0]
   if (!agent) return jsx('p', { children: 'No agents with stable session identities.' })
   const load = a => board?.loads?.[a.id]
   const atLimit = a => board?.profile_limit > 0 && load(a)?.running >= board.profile_limit
@@ -457,6 +458,7 @@ function Pantheon({ ctx, agents, board, party, setParty, stale }) {
   const tasks = board?.handoffs?.filter(t => t.source === agent.id) || []
   const peers = team.filter(a => a !== agent)
   function review(ref) {
+    select(agent.pin_key)
     setPreview(ref)
     requestAnimationFrame(() => {
       const panel = details.current
@@ -472,7 +474,7 @@ function Pantheon({ ctx, agents, board, party, setParty, stale }) {
       !list.length && title === 'Party' ? jsx('p', { children: 'Add agents to compare them for this session.' }) : null,
       list.map(a => {
         const n = load(a)
-        return jsxs('button', { type: 'button', className: 'oly-member', 'aria-pressed': a === agent,
+        return jsxs('button', { type: 'button', className: 'oly-member', 'aria-pressed': a === agent && (!preview || !!selected),
           onClick: () => {
             setPreview(null)
             select(a.pin_key)
@@ -506,7 +508,9 @@ function Pantheon({ ctx, agents, board, party, setParty, stale }) {
         group('Party', team), bench.length ? group('Reserves', bench) : null
       ] }),
       jsxs('section', { className: 'oly-focus', ref: details, tabIndex: -1, 'aria-label': 'Agent details', children: [
-        jsxs('div', { className: 'oly-identity', children: [
+        preview && !selected ? jsx('p', { role: 'status',
+          children: 'The original agent is no longer available. Select an agent to start a new preview.'
+        }) : jsxs('div', { className: 'oly-identity', children: [
           jsx(Portrait, { agent, art }),
           jsxs('div', { children: [
             preview ? jsx('strong', { children: 'Handoff from' }) : null,
@@ -516,7 +520,7 @@ function Pantheon({ ctx, agents, board, party, setParty, stale }) {
             !preview && agent.current?.label ? jsx('p', { className: 'oly-now', children: agent.current.label }) : null
           ] })
         ] }, agent.pin_key),
-        preview ? jsxs(React.Fragment, { children: [
+        preview && !selected ? null : preview ? jsxs(React.Fragment, { children: [
           stale ? jsx('p', { role: 'alert', children: guidance }) : jsx(Handoff, {
             tasks, selected: preview, choose: setPreview, agent, board,
             candidates: peers.length ? peers : bench.filter(a => a !== agent),
