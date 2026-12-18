@@ -4,9 +4,18 @@ All notable changes to Olympus are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [Unreleased] — 2.2.0
 
-### Added for 2.2.0
+### Upgrading from 2.1.1
+
+- Update Hermes Agent to **0.21.7 or newer** before installing. Direct
+  installs now require the same minimum version as the catalog.
+- [Disable controls](README.md#controls-and-privacy) and close old tabs first.
+  In 2.1.1 a copied job ID can target the wrong profile. Reload the gateway
+  and dashboard and check `hermes plugins list` before re-enabling controls.
+  A request already sent to Hermes cannot be recalled.
+
+### Added
 
 - Native Hermes avatars on Desktop, eight engraved portraits on the dashboard
   and a Mount Olympus vignette in wide headers. Private labels keep personal photos hidden.
@@ -16,12 +25,9 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- **Safety change.** Manage jobs in Hermes Cron. Olympus no longer offers
-  Pause, Resume, Run now or Pause all. Older tabs cannot resolve cron
-  actions against the upgraded backend. Close open tabs before upgrading.
-  Requests already sent to Hermes cannot be recalled.
-- Direct installs now require Hermes Agent v0.21.7 or newer, matching the
-  catalog. Users on v0.21.6 should update Hermes before upgrading Olympus.
+- Scheduled jobs are read-only in Olympus. Open Cron or Routines in Hermes
+  to pause, resume or run a job. Check the active profile first. The upgraded
+  backend refuses old cron action requests. Kanban controls remain available.
 - Desktop and the dashboard put incidents first and group setup suggestions
   under Advice. Both follow the host theme and reduced-motion preferences.
 - A short notice confirms a successful run after a failure, even when
@@ -29,6 +35,9 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- History flags incomplete coverage at the 1,000-record retention boundary.
+  The dashboard hides pin controls when an older backend cannot identify
+  profiles reliably.
 - Full-screen inspectors prevent keyboard actions on covered tasks. Closing
   the panel returns focus to the selected agent.
 - Kanban questions start with “Answer needed”. Confirmation explains that

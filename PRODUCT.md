@@ -16,7 +16,7 @@ NousResearch/hermes-agent issues (all 17,003 read by title and body on
 | Problem | Evidence | Olympus today |
 | --- | --- | --- |
 | Agents and their helpers fail or stall, and nobody sees it | #6779, #107310, #131648, #137466, #88580 (about 128 people) | Roster, Needs-you queue, inspector |
-| Cron runs fail, skip, or report success silently | #20302, #20353, #127723, #134858, #143960 (about 96) | Failed and overdue jobs in Needs you; run history and incidents planned |
+| Cron runs fail, skip, or report success silently | #20302, #20353, #127723, #134858, #143960 (about 96) | Failed and overdue jobs in Needs you, seven days of recorded attempts and delivery outcomes |
 | Kanban tasks are held back or stuck with no reason shown | #29458, #119070, #83047, #35986, #137597 (about 61) | Stalled, blocked and failing tasks with Answer, Retry, Reclaim, Reassign; held-back tasks planned |
 | Which runs succeed, how long they take, which tools fail | #6642 (1 clear request) | Performance view; no further investment until a real user uses it |
 | Cost per job or task | #106615, #107744, #131119 (7 people) | Spend per cron job in Checks |
@@ -24,7 +24,7 @@ NousResearch/hermes-agent issues (all 17,003 read by title and body on
 | Keeping every agent in view while working in other windows | No Hermes user has asked (#58725, 0 reactions). Analogy only: always-visible agent views for other tools are the most adopted pattern (pixel-agents 9,985 stars, Star-Office-UI 7,547, clawd-on-desk 6,589 on 2026-10-30). A **bet** approved by the owner | Pop out: the roster in a small always-on-top window |
 | Reading the whole fleet from across a room, with motion only where an agent is really working | No Hermes user has asked. Same analogy as Pop out: the pixel-office views win on ambient presence (every agent in one frame, each with a place, motion only on real work). The owner said no to an office itself. A **bet** approved by the owner, with the motion rules in [Design](DESIGN.md#5-components) | Floor: every agent at a fixed place, pulses from recorded tool calls, subagents joined to their agent; also a popout mode |
 
-## 2.2.0 development plan
+## 2.2.0 scope
 
 Multi-profile operators need to find a missing report without accidentally
 resending it. [Profile visibility](https://github.com/NousResearch/hermes-agent/issues/168644),
@@ -37,21 +37,21 @@ Hermes avatars and original mythological artwork after reviewing the early icons
    Keep labels and status words. Leave the incident queue independent of pins.
 2. Implemented. Show seven UTC days of routine attempts in both hosts. Keep retries,
    delivery, grouped misses and incomplete evidence distinct. No job writes.
-3. Verify keyboard, motion, privacy and narrow layouts. Windows Desktop
-   1.0.6 passed both themes in an isolated home. The authenticated 1.0.7
-   dashboard passed at 390, 1024 and 1440 px. Verify the candidate on
-   macOS and Linux before release.
+3. [Main CI](https://github.com/AIEngineerX/Olympus/actions/runs/50344079051)
+   passed on Windows, macOS and Linux. Native Desktop 1.0.6 passed both
+   themes on Windows. The authenticated 1.0.7 dashboard passed at 390,
+   1024 and 1440 px. Native macOS and Linux Desktop remain unverified.
 4. Pending. Before expanding controls, compare time and wrong-agent decisions against
    Hermes Inbox with willing operators on their own data.
 
 ## Release progress
 
-18 December 2026 · **2.1.2 baseline on main** · [Release gates](RELEASE.md)
+18 December 2026 · **2.2.0 on main, awaiting release** · [Release gates](RELEASE.md)
 
 | Phase | In this candidate | Still open |
 | --- | --- | --- |
 | 0 · Validate the need | Isolated installations and native Windows Desktop checks | Compare with Hermes Inbox and Webapp. No independent operator has validated usefulness on their own fleet. |
-| 1 · Diagnose scheduled work | Execution and delivery failures, a recovery notice, light and dark layouts, reduced motion and a narrower phone queue | Per-attempt history, missed slots and intentional suppression need separate evidence. A successful rerun cannot prove the original message arrived. |
+| 1 · Diagnose scheduled work | Execution and delivery failures, a recovery notice, light and dark layouts, reduced motion and a narrower phone queue | Older or incomplete ledgers can omit attempts. A successful rerun cannot prove the original message arrived. |
 | 2 · Act safely | Confirmed Kanban actions and read-only job monitoring | Verify changed claims, partial answers and audit failures. Cron writes require an atomic host check of profile, revision and state. |
 | 3 · Understand workers | Real gateway checks, recent activity and stall warnings | Separate capacity waits from worker loss. Reconcile finished tasks with sessions that remain open. |
 | 4 · Route decisions | Approvals stay in Hermes | Require verified cross-profile routing, permission checks and settlement before considering a handoff. |
