@@ -54,8 +54,10 @@ resolve and the examples reflect current controls, labels and alert states.
 1. Build from the reviewed tree. Install into an empty test home and upgrade
    a second home from the previous package. Enable Olympus and reload the
    host. Check discovery, route, manifest, saved history and live API.
-2. Run `python tests/hermes_cron_contract.py` with the pinned Hermes
-   interpreter and source. In the installed dashboard, check two profiles
+2. Run `python tests/hermes_cron_contract.py` and
+   `python tests/hermes_kanban_contract.py` with the pinned Hermes
+   interpreter and source. Confirm a completed card stays done and a fresh
+   Retry still works. In the installed dashboard, check two profiles
    sharing a job ID, edited and paused jobs, a multi-job selection and a
    completed single-run job. Confirm no cron mutation can be issued from
    the roster, queue, inspector or a stale confirmation. Verify the Open

@@ -275,8 +275,9 @@
     return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   }
 
-  async function resolveTarget(kind, ref, board) {
-    const query = "kind=" + encodeURIComponent(kind) + "&ref=" + encodeURIComponent(ref) + (board ? "&board=" + encodeURIComponent(board) : "");
+  async function resolveTarget(kind, ref, revision, board) {
+    const query = new URLSearchParams({ kind, ref, revision: revision || "" });
+    if (board) query.set("board", board);
     const found = await SDK.fetchJSON(API + "/resolve?" + query);
     if (!found.allowed) throw new Error(found.reason || "Controls are off.");
     if (!found.found) throw new Error("This item changed or is no longer available. Refresh and check its status before trying again.");
@@ -291,16 +292,23 @@
       return result;
     }
     if (target.kind !== "task") throw new Error("This control is no longer available. Refresh Olympus.");
-    const task = await resolveTarget("task", target.ref, target.board);
+    const profile = input.agent ? await resolveTarget("profile", input.agent.id, input.agent.pin_key) : null;
+    const checkTask = () => resolveTarget("task", target.ref, target.revision, target.board);
+    const task = await checkTask();
     const url = KANBAN_API + "/tasks/" + encodeURIComponent(task.task_id);
     const board = "?board=" + encodeURIComponent(task.board);
     if (action.id === "answer") {
       await SDK.fetchJSON(url + "/comments" + board, jsonRequest("POST", { body: input.text }));
-      return SDK.fetchJSON(url + board, jsonRequest("PATCH", { status: "ready" }));
+      try {
+        await checkTask();
+        return await SDK.fetchJSON(url + board, jsonRequest("PATCH", { status: "ready" }));
+      } catch {
+        throw new Error("Your answer was posted. Check the task in Kanban before trying to move it to Ready.");
+      }
     }
     if (action.id === "retry") return SDK.fetchJSON(url + board, jsonRequest("PATCH", { status: "ready" }));
     if (action.id === "reclaim") return SDK.fetchJSON(url + "/reclaim" + board, jsonRequest("POST", { reason: "Reclaimed from Olympus" }));
-    const profile = await resolveTarget("profile", input.agent);
+    if (!profile) throw new Error("Choose an agent before reassigning this task.");
     return SDK.fetchJSON(url + "/reassign" + board, jsonRequest("POST", {
       profile: profile.profile,
       reclaim_first: target.status === "running",
@@ -330,11 +338,12 @@
     const [phase, setPhase] = useState("idle");
     const [message, setMessage] = useState("");
     const [text, setText] = useState("");
-    const [choice, setChoice] = useState("");
+    const [choice, setChoice] = useState(null);
     const box = useRef(null);
     const trigger = useRef(null);
     const needsAgent = action.id === "reassign" || action.id === "assign";
     const choices = asList(agents).filter((agent) => agent.id !== agentId);
+    const selected = choice && choices.find((a) => a.id === choice.id && a.pin_key === choice.pin_key);
 
     useEffect(() => {
       if (!open) return undefined;
@@ -378,22 +387,22 @@
     function confirm() {
       setPhase("pending");
       setMessage("");
-      performAction(action, { text: text.trim(), agent: choice })
+      performAction(action, { text: text.trim(), agent: selected })
         .then(() => {
           setPhase("done");
           setOpen(false);
-          logAction(action, name, agentId || choice, true, null);
+          logAction(action, name, agentId || selected?.id, true, null);
           onDone(DONE_TEXT[action.id] + ": " + name);
         })
         .catch((error) => {
           const reason = toErrorMessage(error);
           setPhase("failed");
           setMessage(reason);
-          logAction(action, name, agentId || choice, false, reason);
+          logAction(action, name, agentId || selected?.id, false, reason);
         });
     }
 
-    const blocked = (action.id === "answer" && !text.trim()) || (needsAgent && !choice) || phase === "pending";
+    const blocked = (action.id === "answer" && !text.trim()) || (needsAgent && !selected) || phase === "pending";
     const labelText = phase === "pending" ? action.label + "…" : action.label;
     return el("span", {
       className: "olympus-action",
@@ -432,7 +441,7 @@
         }) : null,
         needsAgent ? el("label", { className: "olympus-popover-field" },
           el("span", null, "Give it to"),
-          el("select", { value: choice, onChange: (event) => setChoice(event.target.value) },
+          el("select", { value: selected?.id || "", onChange: (event) => setChoice(choices.find((a) => a.id === event.target.value)) },
             el("option", { value: "" }, "Choose an agent"),
             choices.map((agent) => el("option", { key: agent.id, value: agent.id }, agent.label))
           )
@@ -567,7 +576,7 @@
       ),
       el("div", { className: "olympus-queue-actions" },
         shown.map((action, idx) => el(ActionButton, {
-          key: action.id,
+          key: JSON.stringify([action.id, action.target.revision]),
           action,
           subject,
           agentId: item.agent && item.agent.id,
@@ -811,7 +820,7 @@
             el("td", { "data-label": "Issues", className: agent.issues ? null : "olympus-cell-quiet" }, agent.issues ? el("span", { className: "olympus-issues" }, plural(agent.issues, "issue")) : el("span", { className: "olympus-muted" }, "None")),
             el("td", { className: "olympus-cell-action" },
               next ? el(ActionButton, {
-                key: JSON.stringify([next.item.key, next.action.id, next.action.target.ref]),
+                key: JSON.stringify([next.item.key, next.action.id, next.action.target.ref, next.action.target.revision]),
                 action: next.action,
                 subject: next.item.title,
                 agentId: agent.id,
@@ -906,7 +915,7 @@
           task.stale ? "Worker " + task.stale : task.started_at ? "running " + elapsed(task.started_at, now) : "running")
       ),
       el("div", { className: "olympus-work-actions" },
-        asList(task.actions).map((action) => el(ActionButton, { key: action.id, action, subject: task.title, agentId, agents: ctx.agents, controls: ctx.controls, onDone: ctx.onActionDone }))
+        asList(task.actions).map((action) => el(ActionButton, { key: JSON.stringify([action.id, action.target.revision]), action, subject: task.title, agentId, agents: ctx.agents, controls: ctx.controls, onDone: ctx.onActionDone }))
       )
     );
   }
@@ -2965,7 +2974,7 @@
         el("div", { className: "olympus-roster-wrap" },
           el(Roster, { agents, queue: data.needs_you, selected, ctx, sort, onSort: setSort }),
           el(EmptyNote, { agents }),
-          !ctx.controls ? el("p", { className: "olympus-muted olympus-controls-off" }, "Controls are off (dashboard.olympus.controls: false). Olympus shows what needs you and links to the Hermes page that fixes it.") : null
+          !ctx.controls ? el("p", { className: "olympus-muted olympus-controls-off" }, "Controls are off. Check your Hermes configuration or keep dashboard.olympus.controls: false for read-only monitoring.") : null
         ),
         open ? el(Inspector, { agentId: selected, detail, error: detailError, ctx, onClose: closeAgent }) : null
       )

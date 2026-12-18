@@ -6,6 +6,20 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Recheck Kanban task and profile identity at confirmation. Reject stale
+  requests, recheck after posting an answer and report partial completion.
+  Refresh old tabs before using controls.
+- Hide labels unless explicitly enabled and turn off Kanban controls when
+  Hermes reports a configuration error.
+- Keep scanning boards after malformed metadata, respect archived boards
+  with a UTF-8 byte order mark and withhold uncertain host totals.
+
+### Security
+
+- Pin GitHub Actions to verified commits and limit CI to read-only contents.
+
 ## [2.2.0] - 2026-12-18
 
 ### Upgrading from 2.1.1
