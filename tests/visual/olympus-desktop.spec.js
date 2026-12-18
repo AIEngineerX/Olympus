@@ -40,6 +40,20 @@ async function openHarness(page, query = "", size = { width: 1100, height: 900 }
 }
 
 test.describe("Olympus Desktop page", () => {
+  test("the roster uses distinct marks and unavailable ledgers stay explicit", async ({ page }) => {
+    const errors = await openHarness(page);
+    const rows = page.locator(".olympus-agent-line");
+    await expect(rows).toHaveCount(7);
+    const marks = await rows.locator("svg path").evaluateAll(paths => paths.map(path => path.getAttribute("d")));
+    expect(new Set(marks).size).toBe(7);
+    await page.getByRole("button", { name: "Pin Analyst", exact: true }).click();
+    await expect(rows.first()).toContainText("Analyst");
+    await page.getByRole("button", { name: "Routine history" }).click();
+    await expect(page.getByText("History unavailable", { exact: true })).toHaveCount(4);
+    await expect(page.locator(".olympus-week-days button")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
   test("registers a route and a sidebar entry", async ({ page }) => {
     const errors = await openHarness(page);
     await expect(page.getByRole("heading", { name: "Olympus" })).toBeVisible();

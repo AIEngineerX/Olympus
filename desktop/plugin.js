@@ -5,7 +5,7 @@
 // comes from Olympus' own backend through ctx.rest (the same
 // plugin_api.py the web dashboard tab uses).
 import { Badge, Button, ROUTES_AREA, SIDEBAR_NAV_AREA, host } from '@hermes/plugin-sdk'
-import { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
 const ROUTE = '/olympus'
@@ -43,6 +43,37 @@ function Crest() {
       jsx('path', { d: 'M23 57L48 18L57 33L63 27L78 56L63 39L57 45L48 28L36 50L48 40L43 51L25 61ZM39 61L51 43L63 61L51 55ZM32 66Q50 63 68 66Q50 74 32 66Z' }),
       jsx('circle', { cx: 49, cy: 9, r: 4 })
     ]
+  })
+}
+
+// Hermes, owl, Corinthian helmet, trident, lyre, horse, amphora, thunderbolt.
+// Both hosts load a single module. Use only the public ID, never a private role.
+const EMBLEMS = [
+  "M12 30Q20 9 38 13Q52 16 53 30L62 34L33 34L24 42L23 34L5 34ZM20 28L40 28L33 25L23 25ZM9 27L4 22L13 22L10 27ZM6 19L1 12L20 15L16 19ZM9 10L5 2L31 9L25 12ZM18 38L20 49L34 38L49 38L47 42L54 49L49 50L47 58L37 57L33 53L23 62L9 55L14 47L13 38ZM37 41L43 45L45 41Z",
+  "M6 4L23 11L32 10L41 11L58 4L53 20Q59 34 46 44L43 53L32 61L21 53L18 44Q5 34 11 20ZM12 15L22 23L30 25L28 20ZM52 15L42 23L34 25L36 20ZM13 23C12 42 30 43 30 28Q20 28 13 23ZM51 23C52 42 34 43 34 28Q44 28 51 23ZM21 29A3 3 0 1 0 22 29ZM43 29A3 3 0 1 0 44 29ZM28 38L32 47L36 38L32 35ZM23 44L26 51L32 55L38 51L41 44L32 51Z",
+  "M3 32C3 8 25 -2 46 6L58 16L45 22Q26 8 12 31L8 46L2 52L6 35ZM13 40Q13 22 28 20Q44 18 50 34L50 47L44 43L43 37Q34 32 27 35L32 40L40 41L43 61L25 51L22 38L20 49L11 54ZM33 24Q20 24 19 34L23 31Z",
+  "M32 2L41 17L35 15L35 34Q46 34 47 23L42 25L52 8L61 23L55 21Q55 39 35 42L35 49L42 52L32 62L22 52L29 49L29 42Q9 39 9 21L3 23L12 8L22 25L17 23Q18 34 29 34L29 15L23 17Z",
+  "M7 4Q23 8 20 20L44 20Q41 8 57 4L54 13Q49 17 53 27Q62 45 41 53L43 60L21 60L23 53Q2 45 11 27Q15 17 10 13ZM19 25Q11 40 23 43L23 25ZM27 25L27 44L30 44L30 25ZM34 25L34 44L37 44L37 25ZM41 25L41 43Q53 40 45 25ZM22 48L32 52L42 48Z",
+  "M4 49L16 35L6 39L20 24L10 27Q17 13 34 12L43 3L44 14L53 13L49 20L60 36L56 43L49 43L43 36L32 34L39 30L30 29Q26 36 37 44L46 53L41 60L11 60L23 43ZM21 56Q25 52 26 43L31 50L38 56ZM40 22L44 26L47 21Z",
+  "M21 4L43 4L40 10L24 10ZM23 13L41 13L42 19C54 8 65 27 48 39Q45 47 36 53L43 60L21 60L28 53Q19 47 16 39C-1 27 10 8 22 19ZM19 23Q8 17 15 31ZM45 23Q56 17 49 31ZM19 28L20 34L25 34L25 31L29 31L29 37L34 37L34 31L38 31L38 34L44 34L45 28L32 28L32 33L31 33L31 28ZM24 41L32 49L40 41Z",
+  "M35 2L20 33L30 31L24 61L48 25L36 27L46 2ZM3 11L24 18L21 25Q8 22 3 11ZM7 24L19 29L16 36Q10 33 7 24ZM13 38L25 37L23 45ZM49 17L62 9L58 20L47 22ZM52 26L60 22Q57 33 44 37ZM42 41L53 37Q48 46 35 51Z"
+];
+
+function emblemPath(id, slot) {
+  if (Number.isInteger(slot)) return EMBLEMS[slot % EMBLEMS.length];
+  if (id === "profile:default") return EMBLEMS[0];
+  const numbered = /^profile:profile_(\d+)$/.exec(id);
+  let hash = 2166136261;
+  for (const ch of String(id)) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+  const index = numbered ? Number(numbered[1]) - 1 : hash >>> 6;
+  return EMBLEMS[1 + index % (EMBLEMS.length - 1)];
+}
+
+function Emblem({ id, slot }) {
+  return jsx('svg', {
+    viewBox: '0 0 64 64', width: 36, height: 36, fill: 'currentColor', 'aria-hidden': true,
+    style: { flexShrink: 0, ...text.primary },
+    children: jsx('path', { d: emblemPath(id, slot), fillRule: 'evenodd' })
   })
 }
 
@@ -178,7 +209,132 @@ function Section({ title, subtitle, count, children }) {
   })
 }
 
+const el = React.createElement
+
+// Keep the two standalone host entries aligned. Days are UTC ledger dates.
+const RUN = { claimed: "Claimed", running: "Running", completed: "Completed", failed: "Run failed",
+  cancelled: "Cancelled", missed: "Missed slot(s)", unknown: "Run unknown" };
+const SEND = { delivered: "Delivered", failed: "Delivery failed", queued: "Delivery queued",
+  not_configured: "No destination", suppressed: "No send", suppressed_acked: "Notice withheld", unknown: "Delivery unknown" };
+
+function outcome(attempt) {
+  const { run, delivery } = attempt;
+  if (run === "failed") return ["×", "Run failed", "error"];
+  if (run === "missed") return ["△", "Missed", "error"];
+  if (run === "cancelled") return ["⊘", "Cancelled", ""];
+  if (run === "claimed" || run === "running") return ["◷", RUN[run], ""];
+  if (delivery === "failed" || delivery === "not_configured") return ["!", SEND[delivery], "error"];
+  if (run === "unknown" || delivery === "unknown") return ["?", "Unknown", ""];
+  if (delivery === "queued") return ["◷", "Delivery queued", ""];
+  if (delivery === "delivered") return ["✓", "Delivered", "success"];
+  return ["○", SEND[delivery], ""];
+}
+
+const DAY_MARKS = {
+  "✓": "M20 12a8 8 0 1 1-4-7M8 11l4 4 9-10",
+  "×": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9l6 6m0-6-6 6",
+  "!": "M12 2 22 12 12 22 2 12ZM12 8v5m0 3v.1",
+  "△": "M12 3 22 20H2ZM12 9v4m0 3v.1",
+  "◷": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l4 2",
+  "○": "M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M9 12h6",
+  "⊘": "M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M6 18 18 6",
+  "?": "M9 9c0-5 7-4 6 0-.3 2-3 2-3 5m0 3v.1",
+  "–": "M9 12h6"
+};
+
+function DayMark({ mark, tone }) {
+  return el("svg", { width: 20, height: 20, viewBox: "0 0 24 24", "aria-hidden": true, fill: "none",
+    className: tone ? "olympus-week-" + tone : undefined, stroke: "currentColor", strokeWidth: 2,
+    strokeLinecap: "round", strokeLinejoin: "round" }, el("path", { d: DAY_MARKS[mark] }));
+}
+
+function RoutineHistory({ history, agents }) {
+  const [selected, select] = useState(null);
+  if (!history) return el("p", { role: "status" }, "Routine history is unavailable on this backend.");
+  const { days, rows, unreadable, omitted } = history;
+  const date = (day) => new Date(day).toLocaleDateString("en", { weekday: "short", timeZone: "UTC" });
+  return el("section", { className: "olympus-week", "aria-label": "Routine history" },
+    el("h2", null, "Routine history"),
+    el("p", null, days[0] + " – " + days[6] + " · UTC · Select a day to inspect attempts. Days with failures stay marked after a retry."),
+    unreadable.length ? el("p", { role: "status" }, "Could not read routines for " + unreadable.join(", ")) : null,
+    omitted ? el("p", null, omitted + " more routines outside this preview. Check Hermes for the full list.") : null,
+    !rows.length ? el("p", null, "No routines found in readable profiles.") : null,
+    rows.length ? el("div", { className: "olympus-week-row olympus-week-head", "aria-hidden": true },
+      el("span", null, "Routine and agent"),
+      el("div", { className: "olympus-week-days" }, days.map((day) =>
+        el("span", { key: day }, date(day) + " " + day.slice(-2))))) : null,
+    rows.map((job) => {
+      const agent = agents.find((a) => a.id === job.agent);
+      const name = (agent ? agent.label + " · " : "") + job.label;
+      const active = selected?.id === job.id && days.includes(selected.day) ? selected.day : null;
+      const attempts = active ? job.attempts.filter((a) => a.at.startsWith(active)) : [];
+      const unavailable = job.coverage === "unavailable";
+      return el("div", { key: job.id, className: "olympus-week-row" },
+        el("div", { className: "olympus-week-label" },
+          agent ? el(Emblem, { id: agent.id, slot: agent.emblem }) : null,
+          el("div", null, el("strong", null, job.label), el("small", null, agent?.label),
+            job.coverage === "limited" ? el("small", null, "Partial history") : null)),
+        unavailable ? el("p", null, "History unavailable") :
+          el("div", { className: "olympus-week-days" }, days.map((day) => {
+            const list = job.attempts.filter((a) => a.at.startsWith(day));
+            const worst = list.find((a) => outcome(a)[2] === "error") || list[0];
+            const [mark, label, tone] = worst ? outcome(worst) : ["–", "No record", ""];
+            const title = name + " · " + day + " UTC · " + label + (list.length > 1 ? " · " + list.length + " attempts" : "");
+            return el("button", { key: day, type: "button", "aria-label": title, title, "aria-expanded": active === day,
+              onClick: () => select(active === day ? null : { id: job.id, day }) },
+              el("small", null, day.slice(-2)), el(DayMark, { mark, tone }));
+          })),
+        active && !unavailable ? el("div", { key: active, className: "olympus-attempts", role: "region", "aria-label": name + " " + active },
+          el("strong", null, name + " · " + active + " UTC"),
+          attempts.length ? el("div", { className: "olympus-attempt-head", "aria-hidden": true },
+            el("small", null, "Recorded"), el("small", null, "Execution"), el("small", null, "Delivery or schedule")) : null,
+          attempts.length ? attempts.map((a, i) => el("div", { key: i, className: "olympus-attempt" },
+            el("time", { dateTime: a.at }, a.at.slice(11, 19)),
+            el("span", { className: ["failed", "missed"].includes(a.run) ? "olympus-week-error" : "" }, RUN[a.run]),
+            el("span", { className: a.delivery === "failed" ? "olympus-week-error" : "" }, a.run === "missed" ? (a.first_due ? "First due " + a.first_due.slice(0, 16).replace("T", " ") + " UTC" : "One or more slots") : SEND[a.delivery])
+          )) : el("p", null, "No record for this day. This does not establish a missed run."),
+          attempts.some((a) => a.run === "completed" && ["failed", "queued", "unknown"].includes(a.delivery))
+            ? el("p", null, "Check the destination and later attempts before resending.") : null
+        ) : null
+      );
+    }),
+    rows.length ? el("div", { className: "olympus-week-key" },
+      Object.keys(DAY_MARKS).map((mark, i) => el("span", { key: mark },
+        el(DayMark, { mark, tone: i === 0 ? "success" : i < 4 ? "error" : "" }),
+        ["Delivered", "Run failed", "Delivery issue", "Missed", "In progress", "No send", "Cancelled", "Unknown", "No record"][i]))) : null
+  );
+}
+
+function AgentList({ agents, pins, setPins }) {
+  const pinned = (agent) => pins.includes(agent.pin_key)
+  const sorted = agents.slice().sort((a, b) => Number(pinned(b)) - Number(pinned(a)))
+  return jsx(Section, {
+    title: 'Agents', count: agents.length,
+    children: jsx('div', { children: sorted.map(agent => jsxs('div', {
+      className: 'olympus-agent-line',
+      children: [
+        jsx(Emblem, { id: agent.id, slot: agent.emblem }),
+        jsxs('div', { children: [
+          jsx('strong', { children: agent.label }),
+          jsx('div', { style: text.secondary, children: agent.current?.label || agent.status_reason || agent.role })
+        ] }),
+        jsx('span', { style: { fontWeight: 600, color: ['failed', 'stalled'].includes(agent.status)
+          ? 'var(--portal-status-error-ink, var(--ui-text-primary))' : 'inherit' }, children: agent.status_label }),
+        agent.pin_key ? jsx('button', {
+          type: 'button', 'aria-pressed': pinned(agent), title: 'Keep at the top while this page is open',
+          'aria-label': (pinned(agent) ? 'Unpin ' : 'Pin ') + agent.label,
+          onClick: () => setPins(prev => prev.includes(agent.pin_key)
+            ? prev.filter(key => key !== agent.pin_key) : [...prev, agent.pin_key]),
+          children: pinned(agent) ? 'Unpin' : 'Pin'
+        }) : null
+      ]
+    }, agent.id)) })
+  })
+}
+
 function OlympusPage({ ctx }) {
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [pins, setPins] = useState([])
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -279,6 +435,59 @@ function OlympusPage({ ctx }) {
     },
     children: [
       jsx('style', { children: `
+        .olympus-week {
+          --olympus-fg: var(--ui-text-primary);
+          --olympus-muted: var(--ui-text-secondary);
+          --olympus-hairline: var(--ui-stroke-secondary);
+          --olympus-error: var(--portal-status-error-ink, var(--ui-text-primary));
+          --olympus-success: color-mix(in srgb, var(--ui-success, var(--ui-text-primary)) 55%, var(--ui-text-primary));
+        }
+        .olympus-week h2 { font: 300 var(--portal-type-display-lg-size, 1.875rem)/1.2 var(--portal-font-display, inherit); margin: 0; }
+        .olympus-agent-line { color: var(--ui-text-primary); display: grid; grid-template-columns: 36px 1fr auto 60px; gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--ui-stroke-secondary); }
+        .olympus-agent-line button, .olympus-nav button { font: inherit; min-height: 40px; cursor: pointer; border: 0; background: transparent; color: var(--ui-text-secondary); padding: 0 8px; }
+        .olympus-agent-line button:hover, .olympus-nav button:hover { color: var(--ui-text-primary); }
+        .olympus-agent-line button[aria-pressed=true], .olympus-nav button[aria-pressed=true] { color: var(--ui-text-primary); font-weight: 600; }
+        .olympus-nav button[aria-pressed=true] { border-bottom: 2px solid currentColor; }
+        .olympus-nav button:focus-visible, .olympus-agent-line button:focus-visible { outline: 2px solid currentColor; }
+        @media(max-width: 700px) {
+          .olympus-agent-line { grid-template-columns: 36px 1fr 60px; gap: 4px 10px; }
+          .olympus-agent-line span { grid-column: 2; }
+          .olympus-agent-line button { grid-column: 3; grid-row: 1 / 3; }
+        }
+        .olympus-week { min-width: 0; container-type: inline-size; overflow-wrap: anywhere; color: var(--olympus-fg); }
+        .olympus-week p { margin: 6px 0 14px; color: var(--olympus-muted); }
+        .olympus-week-row { display: grid; grid-template-columns: minmax(150px, 2fr) minmax(320px, 3fr); gap: 10px 16px; align-items: center; border-top: 1px solid var(--olympus-hairline); padding: 12px 0; }
+        .olympus-week-label { display: flex; align-items: center; gap: 12px; }
+        .olympus-week-label svg { flex: none; }
+        .olympus-week small { display: block; font-size: 12px; color: var(--olympus-muted); }
+        .olympus-week-days { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 2px; }
+        .olympus-week-days button { background: transparent; border: 0; color: inherit; padding: 4px 0; min-width: 0; min-height: 52px; cursor: pointer; font: inherit; font-variant-numeric: tabular-nums; }
+        .olympus-week-days button[aria-expanded=true], .olympus-week-days button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+        .olympus-week-days button[aria-expanded=true] { border-bottom: 2px solid currentColor; }
+        .olympus-week-days button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+        .olympus-week-days button { display: grid; place-items: center; }
+        .olympus-week-days small { display: none; }
+        .olympus-week-head { font-size: 12px; color: var(--olympus-muted); }
+        .olympus-week-head .olympus-week-days { text-align: center; }
+        .olympus-week-key { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; color: var(--olympus-muted); font-size: 13px; border-top: 1px solid var(--olympus-hairline); padding-top: 16px; }
+        .olympus-week-key span { display: inline-flex; gap: 5px; align-items: center; }
+        .olympus-week-key svg { width: 16px; height: 16px; }
+        .olympus-week-error { color: var(--olympus-error); }
+        .olympus-week-success { color: var(--olympus-success); }
+        .olympus-attempts { grid-column: 1 / -1; padding: 12px 16px; background: color-mix(in srgb, currentColor 4%, transparent); }
+        .olympus-attempt-head, .olympus-attempt { display: grid; grid-template-columns: 6em 1fr 1.5fr; gap: 6px; margin-top: 8px; }
+        .olympus-attempt time { color: var(--olympus-muted); }
+        @container (max-width: 540px) {
+          .olympus-week-row { grid-template-columns: minmax(0, 1fr); }
+          .olympus-week-head, .olympus-attempt-head { display: none; }
+          .olympus-week-days small { display: block; font-size: 12px; }
+          .olympus-attempt { grid-template-columns: 1fr 1fr; }
+          .olympus-attempt time { grid-column: 1 / -1; }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          .olympus-attempts { animation: olympus-detail-in 180ms ease-out; }
+          @keyframes olympus-detail-in { from { transform: translateY(-4px); opacity: .65; } }
+        }
         button.olympus-handoff {
           background: var(--ui-text-primary);
           color: var(--ui-bg-editor);
@@ -343,6 +552,14 @@ function OlympusPage({ ctx }) {
           children: item.label + ' · New run succeeded'
         }, item.key))
       }) : null,
+      data.routine_history ? jsxs('nav', { className: 'olympus-nav', 'aria-label': 'Olympus views', children: [
+        jsx('button', { type: 'button', 'aria-pressed': !historyOpen, onClick: () => setHistoryOpen(false),
+          children: 'Agents' }),
+        jsx('button', { type: 'button', 'aria-pressed': historyOpen, onClick: () => setHistoryOpen(true), children: 'Routine history' })
+      ] }) : null,
+      historyOpen && data.routine_history
+        ? jsx(RoutineHistory, { history: data.routine_history, agents: data.agents?.agents || [] })
+        : jsxs(React.Fragment, { children: [
       jsx(Section, {
         title: queue.length ? 'Needs you' : data.needs_you ? 'Nothing urgent' : 'Queue unavailable',
         count: queue.length,
@@ -352,6 +569,7 @@ function OlympusPage({ ctx }) {
           }, item.key))
         })
       }),
+      data.agents?.agents?.length ? jsx(AgentList, { agents: data.agents.agents, pins, setPins }) : null,
       advice.length ? jsxs('section', {
         children: [
           jsx('h2', {
@@ -427,6 +645,7 @@ function OlympusPage({ ctx }) {
           }, group.kind))
         })
       }) : null
+        ] })
     ]
   })
 }

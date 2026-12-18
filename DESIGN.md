@@ -89,7 +89,7 @@ the inspector sitting beside the roster.
 
 ## 5. Components
 
-- **Roster row:** avatar (initial on a soft tint derived from the profile name),
+- **Roster row:** profile emblem,
   name and role, status pill, what it is doing now (task, live tool, elapsed
   time), helper counts, last active, runs per day for 7 days with the
   unsuccessful part marked plus the success rate, and issue count. The row
@@ -127,7 +127,7 @@ the inspector sitting beside the roster.
   at one column with three subagents per station.
 - **Floor:** every agent as a station at a fixed place, in name order, on a
   grid of 300 px columns (one column under 720 px). A station is the agent's
-  avatar disc at 44 px with a static 2 px ring for attention. Waiting uses
+  emblem at 44 px with a static 2 px ring for attention. Waiting uses
   warning, failed and stalled use destructive, and offline uses a dashed
   hairline. Each station shows name, status, current work with its
   elapsed time, the last minute's call count, and one row per subagent (dot,
@@ -148,7 +148,13 @@ the inspector sitting beside the roster.
   on phones. The two hosts load separate entry points. Keep their SVG
   paths identical and check the bounds with `npm run test:live`.
 - Use a plain hairline under the header in `--color-border`.
-- Nothing else decorative.
+- **Agent emblems** use solid silhouettes cut from the host foreground. The
+  public profile order selects the same mark across both hosts. The eight
+  designs repeat on larger teams. Never use a mark to infer a role or to
+  address an action. Keep names or numbered private labels alongside them.
+- **History** pairs a seven-day grid with a keyboard-accessible attempt list.
+  Distinguish execution and delivery in text. Animate only the selected
+  detail opening, for 180 ms when motion is allowed.
 
 ## 7. Do's and Don'ts
 

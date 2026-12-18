@@ -27,7 +27,10 @@ the public internet.
   (`POST /actions` for the action log, `POST`/`DELETE /fixes` for fix tracking).
 - No credential reveal routes.
 - No direct shell execution from HTTP requests.
-- SQLite reads use read-only connections.
+- SQLite reads use read-only connections. Routine history reads each profile’s
+  own execution ledger. Only public routine references, labels, timestamps,
+  coverage and allowlisted statuses reach the view. Pin keys expire on backend
+  restart. Pins stay in page memory.
 - Secret-like error text is redacted before it is returned.
 - Full local filesystem paths are not returned by public plugin responses.
 - Session titles, Kanban task titles, cron names, and exact model/provider labels

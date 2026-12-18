@@ -43,6 +43,9 @@ const viewSections = {
   Floor: [
     [".olympus-floor-station", ""],
   ],
+  History: [
+    [".olympus-week", "Routine history"],
+  ],
   Performance: [
     [".olympus-performance", ""],
   ],
@@ -288,6 +291,16 @@ async function inspectViewport(browser, viewport, sessionToken) {
   const views = {};
   for (const [label, sections] of Object.entries(viewSections)) {
     await showView(page, label, sections);
+    if (label === "History") {
+      const days = page.locator(".olympus-week-days button");
+      const count = await days.count();
+      if (count % 7) throw new Error("Incomplete history week");
+      if (count) {
+        const day = days.nth(6);
+        await day.press("Enter");
+        await page.locator(".olympus-attempts").waitFor({ timeout: 5000 });
+      }
+    }
     views[label] = await collectMetrics(page, sections);
   }
   await context.close();

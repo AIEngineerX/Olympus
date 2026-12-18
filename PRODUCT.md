@@ -24,9 +24,29 @@ NousResearch/hermes-agent issues (all 17,003 read by title and body on
 | Keeping every agent in view while working in other windows | No Hermes user has asked (#58725, 0 reactions). Analogy only: always-visible agent views for other tools are the most adopted pattern (pixel-agents 9,985 stars, Star-Office-UI 7,547, clawd-on-desk 6,589 on 2026-10-30). A **bet** approved by the owner | Pop out: the roster in a small always-on-top window |
 | Reading the whole fleet from across a room, with motion only where an agent is really working | No Hermes user has asked. Same analogy as Pop out: the pixel-office views win on ambient presence (every agent in one frame, each with a place, motion only on real work). The owner said no to an office itself. A **bet** approved by the owner, with the motion rules in [Design](DESIGN.md#5-components) | Floor: every agent at a fixed place, pulses from recorded tool calls, subagents joined to their agent; also a popout mode |
 
+## 2.2.0 development plan
+
+Multi-profile operators need to find a missing report without accidentally
+resending it. [Profile visibility](https://github.com/NousResearch/hermes-agent/issues/168644),
+[missed runs](https://github.com/NousResearch/hermes-agent/issues/171147) and
+[pinned agents](https://github.com/NousResearch/hermes-agent/issues/172195)
+were reviewed on 18 December 2026. The owner requested stronger agent symbols.
+The symbols are a design choice. No outside operator trial has run.
+
+1. Implemented. Use carved silhouettes and session pins to recognize agents across views.
+   Keep labels and status words. Leave the incident queue independent of pins.
+2. Implemented. Show seven UTC days of routine attempts in both hosts. Keep retries,
+   delivery, grouped misses and incomplete evidence distinct. No job writes.
+3. Verify keyboard, motion, privacy and narrow layouts. Windows Desktop
+   1.0.6 passed both themes in an isolated home. The authenticated 1.0.7
+   dashboard passed at 390, 1024 and 1440 px. Verify the candidate on
+   macOS and Linux before release.
+4. Pending. Before expanding controls, compare time and wrong-agent decisions against
+   Hermes Inbox with willing operators on their own data.
+
 ## Release progress
 
-18 December 2026 · **2.1.2 candidate** · [Release gates](RELEASE.md)
+18 December 2026 · **2.1.2 baseline on main** · [Release gates](RELEASE.md)
 
 | Phase | In this candidate | Still open |
 | --- | --- | --- |

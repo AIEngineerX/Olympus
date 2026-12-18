@@ -1,7 +1,7 @@
 manifest_version: 1
 name: olympus
 label: Olympus
-version: "2.1.2"
+version: "2.2.0"
 description: "Monitor Hermes agents, scheduled jobs and run reliability. Review incidents and confirm Kanban actions through Hermes."
 author: AIEngineerX
 license: MIT

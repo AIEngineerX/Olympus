@@ -230,6 +230,20 @@ test("performance hides titles and content when labels are hidden", async ({ pag
   expect(messages).toEqual([]);
 });
 
+test("pinning an agent keeps its emblem and moves it above the rest", async ({ page }, testInfo) => {
+  const messages = await openFixture(page, testInfo, DESKTOP, { state: "noisy" });
+  const rows = page.locator(".olympus-roster tr[data-agent]");
+  const id = await rows.last().getAttribute("data-agent");
+  const emblem = await rows.last().locator(".olympus-avatar path").getAttribute("d");
+  await rows.last().click();
+  await page.getByRole("button", { name: "Pin agent", exact: true }).click();
+  await expect(rows.first()).toHaveAttribute("data-agent", id);
+  await expect(rows.first().locator(".olympus-avatar path")).toHaveAttribute("d", emblem);
+  await page.getByRole("button", { name: "Unpin", exact: true }).click();
+  await expect(rows.last()).toHaveAttribute("data-agent", id);
+  expect(messages).toEqual([]);
+});
+
 test("every custom property the stylesheet uses resolves under Hermes' token set", async ({ page }, testInfo) => {
   const messages = await openFixture(page, testInfo, DESKTOP, { state: "noisy", agent: "profile:default" });
   await expect(page.locator(".olympus-token-chart")).toBeVisible();

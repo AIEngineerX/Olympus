@@ -26,7 +26,12 @@ changes through Hermes. Desktop does not expose those controls.
 
 ## What the page shows today
 
-The operational queue comes first. Open Routines uses `nav.cron` to reach
+The operational queue comes first on Agents. Pin a profile for the current
+page session. Routine history shows seven UTC days from the profile's
+execution ledger. Select a day for individual run and delivery outcomes.
+Incomplete or missing history stays explicit.
+
+Open Routines uses `nav.cron` to reach
 the Hermes list for the active profile. Expand Advice for setup recommendations, session links and
 fix tracking. Spend and backlog triage follow. The plugin never changes
 scheduled jobs. A newer, confirmed successful run can show a short recovery

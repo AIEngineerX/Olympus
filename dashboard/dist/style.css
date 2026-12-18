@@ -266,15 +266,15 @@
 .olympus-avatar {
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   flex: none;
-  border-radius: 50%;
-  background: color-mix(in oklch, oklch(0.72 0.1 var(--olympus-avatar-hue, 200)) 30%, var(--color-card));
   color: var(--olympus-fg);
   font-size: 12px;
   font-weight: 600;
 }
+
+.olympus-avatar > svg { width: 100%; height: 100%; }
 
 .olympus-avatar-large {
   width: 40px;
@@ -3089,4 +3089,39 @@ button.olympus-token-day {
 
 .olympus-stale .olympus-status-dot::after {
   display: none;
+}
+
+.olympus-week { min-width: 0; container-type: inline-size; overflow-wrap: anywhere; color: var(--olympus-fg); }
+.olympus-week p { margin: 6px 0 14px; color: var(--olympus-muted); }
+.olympus-week-row { display: grid; grid-template-columns: minmax(150px, 2fr) minmax(320px, 3fr); gap: 10px 16px; align-items: center; border-top: 1px solid var(--olympus-hairline); padding: 12px 0; }
+.olympus-week-label { display: flex; align-items: center; gap: 12px; }
+.olympus-week-label svg { flex: none; }
+.olympus-week small { display: block; font-size: 12px; color: var(--olympus-muted); }
+.olympus-week-days { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 2px; }
+.olympus-week-days button { background: transparent; border: 0; color: inherit; padding: 4px 0; min-width: 0; min-height: 52px; cursor: pointer; font: inherit; font-variant-numeric: tabular-nums; }
+.olympus-week-days button[aria-expanded=true], .olympus-week-days button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.olympus-week-days button[aria-expanded=true] { border-bottom: 2px solid currentColor; }
+.olympus-week-days button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.olympus-week-days button { display: grid; place-items: center; }
+.olympus-week-days small { display: none; }
+.olympus-week-head { font-size: 12px; color: var(--olympus-muted); }
+.olympus-week-head .olympus-week-days { text-align: center; }
+.olympus-week-key { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; color: var(--olympus-muted); font-size: 13px; border-top: 1px solid var(--olympus-hairline); padding-top: 16px; }
+.olympus-week-key span { display: inline-flex; gap: 5px; align-items: center; }
+.olympus-week-key svg { width: 16px; height: 16px; }
+.olympus-week-error { color: var(--olympus-error); }
+.olympus-week-success { color: var(--olympus-success); }
+.olympus-attempts { grid-column: 1 / -1; padding: 12px 16px; background: color-mix(in srgb, currentColor 4%, transparent); }
+.olympus-attempt-head, .olympus-attempt { display: grid; grid-template-columns: 6em 1fr 1.5fr; gap: 6px; margin-top: 8px; }
+.olympus-attempt time { color: var(--olympus-muted); }
+@container (max-width: 540px) {
+  .olympus-week-row { grid-template-columns: minmax(0, 1fr); }
+  .olympus-week-head, .olympus-attempt-head { display: none; }
+  .olympus-week-days small { display: block; font-size: 12px; }
+  .olympus-attempt { grid-template-columns: 1fr 1fr; }
+  .olympus-attempt time { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .olympus-attempts { animation: olympus-detail-in 180ms ease-out; }
+  @keyframes olympus-detail-in { from { transform: translateY(-4px); opacity: .65; } }
 }

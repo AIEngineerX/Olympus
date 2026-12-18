@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added for 2.2.0
+
+- Agent emblems, session pins and a seven-day routine history on Desktop
+  and the dashboard. Execution and delivery are reported separately when
+  Hermes records them. Older installations can show unavailable history.
+
 ### Changed
 
 - **Safety change.** Manage jobs in Hermes Cron. Olympus no longer offers

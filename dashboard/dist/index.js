@@ -182,21 +182,40 @@
     );
   }
 
-  // A soft tint per agent, derived from its id, so the same agent keeps the
-  // same avatar across views. The initial is the only text.
-  function avatarHue(id) {
-    let hash = 0;
-    for (const ch of String(id || "")) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-    return hash % 360;
+  // Hermes, owl, Corinthian helmet, trident, lyre, horse, amphora, thunderbolt.
+  // Both hosts load a single module. Use only the public ID, never a private role.
+  const EMBLEMS = [
+    "M12 30Q20 9 38 13Q52 16 53 30L62 34L33 34L24 42L23 34L5 34ZM20 28L40 28L33 25L23 25ZM9 27L4 22L13 22L10 27ZM6 19L1 12L20 15L16 19ZM9 10L5 2L31 9L25 12ZM18 38L20 49L34 38L49 38L47 42L54 49L49 50L47 58L37 57L33 53L23 62L9 55L14 47L13 38ZM37 41L43 45L45 41Z",
+    "M6 4L23 11L32 10L41 11L58 4L53 20Q59 34 46 44L43 53L32 61L21 53L18 44Q5 34 11 20ZM12 15L22 23L30 25L28 20ZM52 15L42 23L34 25L36 20ZM13 23C12 42 30 43 30 28Q20 28 13 23ZM51 23C52 42 34 43 34 28Q44 28 51 23ZM21 29A3 3 0 1 0 22 29ZM43 29A3 3 0 1 0 44 29ZM28 38L32 47L36 38L32 35ZM23 44L26 51L32 55L38 51L41 44L32 51Z",
+    "M3 32C3 8 25 -2 46 6L58 16L45 22Q26 8 12 31L8 46L2 52L6 35ZM13 40Q13 22 28 20Q44 18 50 34L50 47L44 43L43 37Q34 32 27 35L32 40L40 41L43 61L25 51L22 38L20 49L11 54ZM33 24Q20 24 19 34L23 31Z",
+    "M32 2L41 17L35 15L35 34Q46 34 47 23L42 25L52 8L61 23L55 21Q55 39 35 42L35 49L42 52L32 62L22 52L29 49L29 42Q9 39 9 21L3 23L12 8L22 25L17 23Q18 34 29 34L29 15L23 17Z",
+    "M7 4Q23 8 20 20L44 20Q41 8 57 4L54 13Q49 17 53 27Q62 45 41 53L43 60L21 60L23 53Q2 45 11 27Q15 17 10 13ZM19 25Q11 40 23 43L23 25ZM27 25L27 44L30 44L30 25ZM34 25L34 44L37 44L37 25ZM41 25L41 43Q53 40 45 25ZM22 48L32 52L42 48Z",
+    "M4 49L16 35L6 39L20 24L10 27Q17 13 34 12L43 3L44 14L53 13L49 20L60 36L56 43L49 43L43 36L32 34L39 30L30 29Q26 36 37 44L46 53L41 60L11 60L23 43ZM21 56Q25 52 26 43L31 50L38 56ZM40 22L44 26L47 21Z",
+    "M21 4L43 4L40 10L24 10ZM23 13L41 13L42 19C54 8 65 27 48 39Q45 47 36 53L43 60L21 60L28 53Q19 47 16 39C-1 27 10 8 22 19ZM19 23Q8 17 15 31ZM45 23Q56 17 49 31ZM19 28L20 34L25 34L25 31L29 31L29 37L34 37L34 31L38 31L38 34L44 34L45 28L32 28L32 33L31 33L31 28ZM24 41L32 49L40 41Z",
+    "M35 2L20 33L30 31L24 61L48 25L36 27L46 2ZM3 11L24 18L21 25Q8 22 3 11ZM7 24L19 29L16 36Q10 33 7 24ZM13 38L25 37L23 45ZM49 17L62 9L58 20L47 22ZM52 26L60 22Q57 33 44 37ZM42 41L53 37Q48 46 35 51Z"
+  ];
+
+  function emblemPath(id, slot) {
+    if (Number.isInteger(slot)) return EMBLEMS[slot % EMBLEMS.length];
+    if (id === "profile:default") return EMBLEMS[0];
+    const numbered = /^profile:profile_(\d+)$/.exec(id);
+    let hash = 2166136261;
+    for (const ch of String(id)) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+    const index = numbered ? Number(numbered[1]) - 1 : hash >>> 6;
+    return EMBLEMS[1 + index % (EMBLEMS.length - 1)];
+  }
+
+  function Emblem({ id, slot }) {
+    return el("svg", { viewBox: "0 0 64 64", width: 32, height: 32, fill: "currentColor", "aria-hidden": "true" },
+      el("path", { d: emblemPath(id, slot), fillRule: "evenodd" }));
   }
 
   function Avatar({ agent, size }) {
     if (!agent) return el("span", { className: "olympus-avatar olympus-avatar-fleet", "aria-hidden": "true" }, "∗");
     return el("span", {
       className: cx("olympus-avatar", size === "large" && "olympus-avatar-large"),
-      style: { "--olympus-avatar-hue": avatarHue(agent.id) },
       "aria-hidden": "true"
-    }, agent.avatar || String(agent.label || "?").slice(0, 1).toUpperCase());
+    }, el(Emblem, { id: agent.id, slot: agent.emblem }));
   }
 
   function StatusPill({ status, label, delegated }) {
@@ -486,6 +505,7 @@
     { id: "agents", label: "Agents" },
     { id: "live", label: "Live" },
     { id: "floor", label: "Floor" },
+    { id: "routines", label: "History" },
     { id: "performance", label: "Performance" },
     { id: "checks", label: "Checks" }
   ];
@@ -646,9 +666,104 @@
     return item ? { item, action: queueActions(item)[0] } : null;
   }
 
+  // Keep the two standalone host entries aligned. Days are UTC ledger dates.
+  const RUN = { claimed: "Claimed", running: "Running", completed: "Completed", failed: "Run failed",
+    cancelled: "Cancelled", missed: "Missed slot(s)", unknown: "Run unknown" };
+  const SEND = { delivered: "Delivered", failed: "Delivery failed", queued: "Delivery queued",
+    not_configured: "No destination", suppressed: "No send", suppressed_acked: "Notice withheld", unknown: "Delivery unknown" };
+
+  function outcome(attempt) {
+    const { run, delivery } = attempt;
+    if (run === "failed") return ["×", "Run failed", "error"];
+    if (run === "missed") return ["△", "Missed", "error"];
+    if (run === "cancelled") return ["⊘", "Cancelled", ""];
+    if (run === "claimed" || run === "running") return ["◷", RUN[run], ""];
+    if (delivery === "failed" || delivery === "not_configured") return ["!", SEND[delivery], "error"];
+    if (run === "unknown" || delivery === "unknown") return ["?", "Unknown", ""];
+    if (delivery === "queued") return ["◷", "Delivery queued", ""];
+    if (delivery === "delivered") return ["✓", "Delivered", "success"];
+    return ["○", SEND[delivery], ""];
+  }
+
+  const DAY_MARKS = {
+    "✓": "M20 12a8 8 0 1 1-4-7M8 11l4 4 9-10",
+    "×": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9l6 6m0-6-6 6",
+    "!": "M12 2 22 12 12 22 2 12ZM12 8v5m0 3v.1",
+    "△": "M12 3 22 20H2ZM12 9v4m0 3v.1",
+    "◷": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l4 2",
+    "○": "M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M9 12h6",
+    "⊘": "M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M6 18 18 6",
+    "?": "M9 9c0-5 7-4 6 0-.3 2-3 2-3 5m0 3v.1",
+    "–": "M9 12h6"
+  };
+
+  function DayMark({ mark, tone }) {
+    return el("svg", { width: 20, height: 20, viewBox: "0 0 24 24", "aria-hidden": true, fill: "none",
+      className: tone ? "olympus-week-" + tone : undefined, stroke: "currentColor", strokeWidth: 2,
+      strokeLinecap: "round", strokeLinejoin: "round" }, el("path", { d: DAY_MARKS[mark] }));
+  }
+
+  function RoutineHistory({ history, agents }) {
+    const [selected, select] = useState(null);
+    if (!history) return el("p", { role: "status" }, "Routine history is unavailable on this backend.");
+    const { days, rows, unreadable, omitted } = history;
+    const date = (day) => new Date(day).toLocaleDateString("en", { weekday: "short", timeZone: "UTC" });
+    return el("section", { className: "olympus-week", "aria-label": "Routine history" },
+      el("h2", null, "Routine history"),
+      el("p", null, days[0] + " – " + days[6] + " · UTC · Select a day to inspect attempts. Days with failures stay marked after a retry."),
+      unreadable.length ? el("p", { role: "status" }, "Could not read routines for " + unreadable.join(", ")) : null,
+      omitted ? el("p", null, omitted + " more routines outside this preview. Check Hermes for the full list.") : null,
+      !rows.length ? el("p", null, "No routines found in readable profiles.") : null,
+      rows.length ? el("div", { className: "olympus-week-row olympus-week-head", "aria-hidden": true },
+        el("span", null, "Routine and agent"),
+        el("div", { className: "olympus-week-days" }, days.map((day) =>
+          el("span", { key: day }, date(day) + " " + day.slice(-2))))) : null,
+      rows.map((job) => {
+        const agent = agents.find((a) => a.id === job.agent);
+        const name = (agent ? agent.label + " · " : "") + job.label;
+        const active = selected?.id === job.id && days.includes(selected.day) ? selected.day : null;
+        const attempts = active ? job.attempts.filter((a) => a.at.startsWith(active)) : [];
+        const unavailable = job.coverage === "unavailable";
+        return el("div", { key: job.id, className: "olympus-week-row" },
+          el("div", { className: "olympus-week-label" },
+            agent ? el(Emblem, { id: agent.id, slot: agent.emblem }) : null,
+            el("div", null, el("strong", null, job.label), el("small", null, agent?.label),
+              job.coverage === "limited" ? el("small", null, "Partial history") : null)),
+          unavailable ? el("p", null, "History unavailable") :
+            el("div", { className: "olympus-week-days" }, days.map((day) => {
+              const list = job.attempts.filter((a) => a.at.startsWith(day));
+              const worst = list.find((a) => outcome(a)[2] === "error") || list[0];
+              const [mark, label, tone] = worst ? outcome(worst) : ["–", "No record", ""];
+              const title = name + " · " + day + " UTC · " + label + (list.length > 1 ? " · " + list.length + " attempts" : "");
+              return el("button", { key: day, type: "button", "aria-label": title, title, "aria-expanded": active === day,
+                onClick: () => select(active === day ? null : { id: job.id, day }) },
+                el("small", null, day.slice(-2)), el(DayMark, { mark, tone }));
+            })),
+          active && !unavailable ? el("div", { key: active, className: "olympus-attempts", role: "region", "aria-label": name + " " + active },
+            el("strong", null, name + " · " + active + " UTC"),
+            attempts.length ? el("div", { className: "olympus-attempt-head", "aria-hidden": true },
+              el("small", null, "Recorded"), el("small", null, "Execution"), el("small", null, "Delivery or schedule")) : null,
+            attempts.length ? attempts.map((a, i) => el("div", { key: i, className: "olympus-attempt" },
+              el("time", { dateTime: a.at }, a.at.slice(11, 19)),
+              el("span", { className: ["failed", "missed"].includes(a.run) ? "olympus-week-error" : "" }, RUN[a.run]),
+              el("span", { className: a.delivery === "failed" ? "olympus-week-error" : "" }, a.run === "missed" ? (a.first_due ? "First due " + a.first_due.slice(0, 16).replace("T", " ") + " UTC" : "One or more slots") : SEND[a.delivery])
+            )) : el("p", null, "No record for this day. This does not establish a missed run."),
+            attempts.some((a) => a.run === "completed" && ["failed", "queued", "unknown"].includes(a.delivery))
+              ? el("p", null, "Check the destination and later attempts before resending.") : null
+          ) : null
+        );
+      }),
+      rows.length ? el("div", { className: "olympus-week-key" },
+        Object.keys(DAY_MARKS).map((mark, i) => el("span", { key: mark },
+          el(DayMark, { mark, tone: i === 0 ? "success" : i < 4 ? "error" : "" }),
+          ["Delivered", "Run failed", "Delivery issue", "Missed", "In progress", "No send", "Cancelled", "Unknown", "No record"][i]))) : null
+    );
+  }
+
   function Roster({ agents, queue, selected, ctx, sort, onSort }) {
     const body = useRef(null);
-    const rows = asList(agents).slice().sort(SORTS[sort] || SORTS.status);
+    const rows = asList(agents).slice().sort((a, b) =>
+      Number(ctx.pinned(b)) - Number(ctx.pinned(a)) || (SORTS[sort] || SORTS.status)(a, b));
 
     function focusRow(offset, from) {
       const all = Array.from(body.current ? body.current.querySelectorAll("tr[data-agent]") : []);
@@ -696,7 +811,7 @@
             el("td", { className: "olympus-cell-agent" },
               el(Avatar, { agent }),
               el("span", { className: "olympus-agent-name" },
-                el("strong", null, agent.label),
+                el("strong", null, agent.label, ctx.pinned(agent) ? " · Pinned" : null),
                 el("small", null, agent.role || ROLE_TEXT[agent.role_state] || (agent.dashboard_home ? "This dashboard's profile" : ""))
               )
             ),
@@ -930,6 +1045,8 @@
           )
         ],
         controls: [
+          el("button", { key: "pin", type: "button", className: "olympus-view-switch", "aria-pressed": ctx.pinned(agent),
+            title: "Keep at the top while this page is open", onClick: () => ctx.pin(agent) }, ctx.pinned(agent) ? "Unpin" : "Pin agent"),
           agent.current && agent.current.kind === "session" && agent.current.ref ? el(SessionLink, { key: "current", target: { kind: "session", ref: agent.current.ref, label: "current" } }) : null,
           el("a", { key: "open", className: "olympus-link", href: routeLink("/profiles") }, "Open in Hermes")
         ]
@@ -2017,12 +2134,11 @@
         return {
           id: agent.id,
           label: agent.label,
-          avatar: agent.avatar || String(agent.label || "?").slice(0, 1).toUpperCase(),
-          hue: avatarHue(agent.id),
           status: agent.status || "unknown",
           state: agent.status_label || "Not checked",
           text: line.text,
           since: line.since ? elapsed(line.since, now) : "",
+          emblem: agent.emblem,
           calls: !runs.length ? "" : ticks.length
             ? plural(ticks.length, "call") + " in the last minute" + (failedCalls ? ", " + failedCalls + " failed" : "")
             : "no calls in the last minute",
@@ -2050,8 +2166,13 @@
     const node = make("button", "olympus-floor-node");
     node.type = "button";
     node.addEventListener("click", () => opts.onOpenAgent(row.id));
-    const avatar = make("span", "olympus-avatar", row.avatar);
-    avatar.style.setProperty("--olympus-avatar-hue", String(row.hue));
+    const avatar = doc.createElementNS(svg.namespaceURI, "svg");
+    avatar.setAttribute("class", "olympus-avatar");
+    avatar.setAttribute("viewBox", "0 0 64 64");
+    const emblem = doc.createElementNS(svg.namespaceURI, "path");
+    emblem.setAttribute("fill", "currentColor");
+    emblem.setAttribute("fill-rule", "evenodd");
+    avatar.appendChild(emblem);
     avatar.setAttribute("aria-hidden", "true");
     node.appendChild(avatar);
     const ring = make("span", "olympus-floor-ring");
@@ -2080,7 +2201,7 @@
     body.appendChild(make("ul", "olympus-floor-sats"));
     body.appendChild(make("p", "olympus-floor-more"));
     root.appendChild(body);
-    return { root, svg, node, ring, name, pill, state: pill.lastChild, text: now.firstChild, since: now.lastChild, calls: body.children[2], sats: body.children[3], more: body.children[4], rows: new Map(), spokes: new Map(), ticks: null, hadLive: false, make };
+    return { root, svg, node, emblem, ring, name, pill, state: pill.lastChild, text: now.firstChild, since: now.lastChild, calls: body.children[2], sats: body.children[3], more: body.children[4], rows: new Map(), spokes: new Map(), ticks: null, hadLive: false, make };
   }
 
   function buildSat(st, sat, opts) {
@@ -2117,6 +2238,7 @@
 
   function updateStation(st, row, opts, animate) {
     st.root.dataset.status = row.status;
+    st.emblem.setAttribute("d", emblemPath(row.id, row.emblem));
     st.root.setAttribute("aria-label", row.label + ": " + row.state);
     st.node.setAttribute("aria-label", "Open " + row.label);
     st.pill.className = cx("olympus-status olympus-status-" + row.status,
@@ -2547,7 +2669,7 @@
     const [error, setError] = useState(null);
     const [loading, setLoading] = useState(true);
     const [client, setClient] = useState(null);
-    const [view, setView] = useState(["live", "floor", "performance", "checks", "glance"].includes(readParam("view")) ? readParam("view") : "agents");
+    const [view, setView] = useState(["live", "floor", "routines", "performance", "checks", "glance"].includes(readParam("view")) ? readParam("view") : "agents");
     // The popout (and the ?view=glance popup) shows the list or the floor.
     const [glanceMode, setGlanceMode] = useState(readParam("mode") === "floor" ? "floor" : "list");
     const [popoutOpen, setPopoutOpen] = useState(false);
@@ -2558,6 +2680,7 @@
     const [detail, setDetail] = useState(null);
     const [detailError, setDetailError] = useState(null);
     const [sort, setSort] = useState("status");
+    const [pins, setPins] = useState([]);
     const [notice, setNotice] = useState(null);
     const [recovered, setRecovered] = useState([]);
     const previousQueue = useRef([]);
@@ -2823,6 +2946,11 @@
       now,
       agents,
       agentById,
+      pinned: (agent) => pins.includes(agent.pin_key || agent.id),
+      pin: (agent) => {
+        const key = agent.pin_key || agent.id;
+        setPins((prev) => prev.includes(key) ? prev.filter((id) => id !== key) : [...prev, key]);
+      },
       controls: Boolean(data && data.controls),
       openAgent,
       openPerformance: () => changeView("performance"),
@@ -2836,6 +2964,7 @@
     if (error) body = el("p", { className: "olympus-error-text", role: "alert" }, "Olympus could not read Hermes: " + error);
     else if (!data) body = el(RosterSkeleton);
     else if (data.static) body = el(React.Fragment, null, el(BackendOff, { info: data.static }), el(StaticRoster, { agents: data.static_agents }));
+    else if (view === "routines") body = el(RoutineHistory, { history: data.routine_history, agents });
     else if (view === "checks") body = el(Checks, { data, ctx, client });
     else if (view === "live") body = el(LiveView, { ctx, poll: livePoll });
     else if (view === "floor") body = el(FloorView, { ctx, data, live: livePoll });

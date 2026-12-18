@@ -158,6 +158,7 @@
         generated_at: new Date().toISOString(),
         controls: params.get("controls") !== "off",
         agents: agentData.agents,
+        routine_history: generated.routine_history,
         needs_you: agentData.needs_you
       });
       const details = agentData.details;
