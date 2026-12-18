@@ -117,7 +117,7 @@ test.describe("Live view", () => {
     await openLive(page, { state: "noisy" }, DESKTOP);
     await page.locator('.olympus-lane[data-agent="profile:coder"] .olympus-lane-run-row .olympus-lane-label').click();
     await expect(page.locator(".olympus-views .olympus-view-current")).toHaveText("Performance");
-    const runView = page.locator('aside[aria-label="Run detail"]');
+    const runView = page.locator('dialog[aria-label="Run detail"]');
     await expect(runView.locator("h2")).toHaveText("Fix flaky checkout test");
     await runView.getByRole("button", { name: /Back to/ }).click();
     await page.locator(".olympus-view-switch", { hasText: "Live" }).click();

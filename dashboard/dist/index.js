@@ -396,7 +396,7 @@
         // Keys pressed on a control never reach the roster row behind it;
         // Escape closes the popover first and only then the inspector.
         if (event.key === "Escape") {
-          if (open) { event.stopPropagation(); close(); }
+          if (open) { event.preventDefault(); event.stopPropagation(); close(); }
           return;
         }
         event.stopPropagation();
@@ -863,6 +863,40 @@
 
   const VERDICT_TEXT = { cleared: "Cleared", improved: "Improved", unchanged: "Unchanged", worse: "Worse", "still present": "Still present" };
 
+  // A full-screen panel must make the covered roster and host controls inert.
+  // Keep the same DOM on resize so an answer in progress survives the switch.
+  function InspectorPanel({ label, onClose, children }) {
+    const panel = useRef(null);
+    React.useLayoutEffect(() => {
+      const dialog = panel.current;
+      const narrow = window.matchMedia("(max-width: 1140px)");
+      function show() {
+        const active = document.activeElement;
+        const keepFocus = dialog.contains(active) && active.getClientRects().length;
+        if (dialog.open) dialog.close();
+        if (narrow.matches) dialog.showModal();
+        else dialog.show();
+        (keepFocus ? active : dialog).focus({ preventScroll: true });
+      }
+      show();
+      narrow.addEventListener("change", show);
+      return () => {
+        narrow.removeEventListener("change", show);
+        dialog.close();
+      };
+    }, []);
+    function dismiss(event) {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }
+    return el("dialog", {
+      ref: panel, className: "olympus-inspector", "aria-label": label,
+      onCancel: dismiss,
+      onKeyDown: (event) => { if (event.key === "Escape") dismiss(event); }
+    }, children);
+  }
+
   // The head every side panel shares: a back control for the narrow layout,
   // the avatar, the title with its lines of detail, and the controls with
   // the close button last.
@@ -879,24 +913,12 @@
   }
 
   function Inspector({ agentId, detail, error, ctx, onClose }) {
-    const panel = useRef(null);
-    useEffect(() => {
-      if (panel.current) panel.current.focus({ preventScroll: true });
-    }, [agentId]);
     const row = ctx.agentById[agentId];
     const agent = (detail && detail.agent) || row;
     if (!agent) return null;
     const usage = (detail && detail.usage) || {};
     const success = (detail && detail.success) || {};
-    return el("aside", {
-      ref: panel,
-      tabIndex: -1,
-      className: "olympus-inspector",
-      "aria-label": "Agent " + agent.label,
-      onKeyDown: (event) => {
-        if (event.key === "Escape") { event.stopPropagation(); onClose(); }
-      }
-    },
+    return el(InspectorPanel, { key: agentId, label: "Agent " + agent.label, onClose },
       el(InspectorHead, {
         backLabel: "Back to agents", agent, title: agent.label, closeLabel: "Close inspector", onClose,
         details: [
@@ -1214,16 +1236,8 @@
   }
 
   function PerformancePanel({ row, days, ctx, onClose, onInspect, onDay }) {
-    const panel = useRef(null);
-    useEffect(() => { if (panel.current) panel.current.focus({ preventScroll: true }); }, [row.id]);
     const tools = asList(row.tools);
-    return el("aside", {
-      ref: panel,
-      tabIndex: -1,
-      className: "olympus-inspector",
-      "aria-label": "Performance of " + row.label,
-      onKeyDown: (event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }
-    },
+    return el(InspectorPanel, { key: row.id, label: "Performance of " + row.label, onClose },
       el(InspectorHead, {
         backLabel: "Back to performance", agent: row, title: row.label, closeLabel: "Close performance panel", onClose,
         details: [el("p", { key: "window" }, "Last " + days + " days")],
@@ -1262,7 +1276,6 @@
   function DayPanel({ day, agent, ctx, onClose, onInspect }) {
     const [report, setReport] = useState(null);
     const [error, setError] = useState(null);
-    const panel = useRef(null);
     const agentId = agent ? agent.id : null;
     useEffect(() => {
       let live = true;
@@ -1271,17 +1284,10 @@
       SDK.fetchJSON(API + "/performance/day?day=" + encodeURIComponent(day) + (agentId ? "&agent=" + encodeURIComponent(agentId) : ""))
         .then((next) => { if (live) { if (next.error) setError(next.error); else setReport(next); } })
         .catch((err) => { if (live) setError(toErrorMessage(err)); });
-      if (panel.current) panel.current.focus({ preventScroll: true });
       return () => { live = false; };
     }, [day, agentId]);
     const summary = report && report.summary;
-    return el("aside", {
-      ref: panel,
-      tabIndex: -1,
-      className: "olympus-inspector",
-      "aria-label": "Runs on " + dayTitle(day),
-      onKeyDown: (event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }
-    },
+    return el(InspectorPanel, { key: day, label: "Runs on " + dayTitle(day), onClose },
       el(InspectorHead, {
         backLabel: agent ? "Back to " + agent.label : "Back to performance", agent, title: dayTitle(day), closeLabel: "Close the day", onClose,
         details: [el("p", { key: "who" }, agent ? agent.label : "All agents")]
@@ -1308,7 +1314,6 @@
   function RunView({ runRef, onBack }) {
     const [detail, setDetail] = useState(null);
     const [error, setError] = useState(null);
-    const panel = useRef(null);
     useEffect(() => {
       let live = true;
       setDetail(null);
@@ -1316,18 +1321,11 @@
       SDK.fetchJSON(API + "/run?ref=" + encodeURIComponent(runRef))
         .then((result) => { if (live) { if (result.found) setDetail(result); else setError("Hermes no longer has this run."); } })
         .catch((err) => { if (live) setError(toErrorMessage(err)); });
-      if (panel.current) panel.current.focus({ preventScroll: true });
       return () => { live = false; };
     }, [runRef]);
     const run = detail && detail.run;
     const started = run ? parseTime(run.started_at) : null;
-    return el("aside", {
-      ref: panel,
-      tabIndex: -1,
-      className: "olympus-inspector",
-      "aria-label": "Run detail",
-      onKeyDown: (event) => { if (event.key === "Escape") { event.stopPropagation(); onBack(); } }
-    },
+    return el(InspectorPanel, { key: runRef, label: "Run detail", onClose: onBack },
       el("div", { className: "olympus-run-head" },
         el("button", { type: "button", className: "olympus-link-button", onClick: onBack }, "← Back to " + (detail ? detail.agent.label : "the agent")),
         run ? el("h2", null, run.label) : null,

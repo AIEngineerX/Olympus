@@ -32,6 +32,12 @@ jobs:
           ref: bfc3c81caa2837c53baa6930c3c9a458b1c0acc0 # v1.0.6
           path: .hermes-source
           persist-credentials: false
+      # Hermes derives its version from Git tags in a source install.
+      - name: Verify the Hermes release tag against the pinned commit
+        working-directory: .hermes-source
+        run: |
+          git fetch --no-tags --depth=1 origin refs/tags/v1.0.6:refs/tags/v1.0.6
+          git describe --tags --exact-match --match v1.0.6 HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"

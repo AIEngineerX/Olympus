@@ -1066,6 +1066,11 @@
 /* ------------------------------------------------------------------ */
 
 .olympus-inspector {
+  margin: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  inset: auto;
   position: sticky;
   top: 12px;
   display: grid;

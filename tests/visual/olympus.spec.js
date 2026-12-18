@@ -193,11 +193,11 @@ for (const size of [DESKTOP, MOBILE]) {
     await expect(trendCells).toHaveCount(7);
     await expect(trendCells.locator(".olympus-spark[role='img']").first()).toBeVisible();
     await expect(trendCells.filter({ hasText: /days before/ }).first()).toBeVisible();
-    await expect(page.getByRole("complementary", { name: "Performance of Coder" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Performance of Coder" })).toBeVisible();
     expectClean(await collectVisualMetrics(page, size === MOBILE ? 32 : 24), messages, { name: "performance" });
 
     await page.goto(fixtureUrl({ state: "noisy", view: "performance", agent: "profile:coder", run: "c-loop" }));
-    await expect(page.getByRole("complementary", { name: "Run detail" }).locator(".olympus-step")).toHaveCount(27);
+    await expect(page.getByRole("dialog", { name: "Run detail" }).locator(".olympus-step")).toHaveCount(27);
     await page.screenshot({ path: testInfo.outputPath(`olympus-run-${size.width}.png`) });
     expectClean(await collectVisualMetrics(page, size === MOBILE ? 32 : 24), messages, { name: "run" });
 
@@ -208,7 +208,7 @@ for (const size of [DESKTOP, MOBILE]) {
     await chart.locator("button.olympus-token-day").last().hover();
     await expect(chart.locator(".olympus-chart-value")).toBeVisible();
     await chart.locator('button.olympus-token-day:not([aria-label*=": 0 runs"])').first().click();
-    await expect(page.getByRole("complementary", { name: /^Runs on / }).locator(".olympus-work-row").first()).toBeVisible();
+    await expect(page.getByRole("dialog", { name: /^Runs on / }).locator(".olympus-work-row").first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`olympus-day-${size.width}.png`) });
     expectClean(await collectVisualMetrics(page, size === MOBILE ? 32 : 24), messages, { name: "day" });
   });
@@ -223,7 +223,7 @@ test("performance hides titles and content when labels are hidden", async ({ pag
   await page.locator(".olympus-perf-table tbody tr").nth(1).click();
   const panel = page.locator(".olympus-inspector");
   await panel.getByRole("button", { name: "Inspect run" }).first().click();
-  const run = page.getByRole("complementary", { name: "Run detail" });
+  const run = page.getByRole("dialog", { name: "Run detail" });
   await expect(run.locator(".olympus-step").first()).toBeVisible();
   await expect(run).toContainText("Message content is hidden");
   expect((await collectVisualMetrics(page, 24)).privateLabelLeaks).toEqual([]);

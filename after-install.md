@@ -32,7 +32,7 @@ Olympus reads local Hermes state (sessions, Kanban, cron, config, log tails)
 without modifying those stores directly. For cron changes use **Open Cron**
 and verify the profile and job in Hermes. Kanban actions require confirmation
 and use the Hermes API. To turn them off, or to show session titles,
-task titles, cron names, model labels and paths on a private machine (hidden by
+task titles, cron names and model labels on a private machine (hidden by
 default), set this in `config.yaml`:
 
 ```yaml

@@ -21,6 +21,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Full-screen inspectors prevent keyboard actions on covered tasks. Closing
+  the panel returns focus to the selected agent.
 - Kanban questions start with “Answer needed”. Confirmation explains that
   Hermes posts a comment and moves the task back to Ready.
 - Cron alerts now use the same short job label and diagnosis as Needs you.

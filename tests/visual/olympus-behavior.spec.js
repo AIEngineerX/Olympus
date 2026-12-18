@@ -32,6 +32,47 @@ test.describe("Olympus behaviour", () => {
     await expect(page).toHaveURL(/view=performance/);
   });
 
+  for (const view of ["agents", "performance"]) {
+    test(`full-screen ${view} inspector blocks covered controls and restores focus`, async ({ page }) => {
+      await openPage(page, { state: "noisy", view }, { width: 1024, height: 844 });
+      const row = page.locator('tr[data-agent="profile:coder"]');
+      const panel = page.locator(".olympus-inspector");
+      await row.click();
+      await expect(panel.locator("h2").first()).toHaveText("Coder");
+      for (let i = 0; i < 5; i++) await page.keyboard.press("Shift+Tab");
+      // Previously this reached Reclaim and then Confirm on another agent.
+      if (view === "agents" && await page.evaluate(() => !document.activeElement.closest(".olympus-inspector"))) {
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("Enter");
+      }
+      expect(await writes(page)).toEqual([]);
+      const other = page.locator('tr[data-agent="profile:reviewer"]');
+      for (const width of [1024, 390, 1280, 1140]) {
+        await page.setViewportSize({ width, height: 844 });
+        if (width > 1140) {
+          await expect(page.locator(".olympus-inspector:modal")).toHaveCount(0);
+          await other.focus();
+          await expect(other).toBeFocused();
+          continue;
+        }
+        await expect(panel).toHaveCSS("position", "fixed");
+        await expect(page.locator(".olympus-inspector:modal")).toHaveCount(1);
+        await other.focus();
+        await expect(other).not.toBeFocused();
+        for (const key of ["Tab", "Shift+Tab"]) {
+          await page.keyboard.press(key);
+          expect(await page.evaluate(() => !document.activeElement.closest(".olympus-page") ||
+            !!document.activeElement.closest(".olympus-inspector"))).toBe(true);
+        }
+      }
+      await panel.getByRole("button", { name: /Back to (agents|performance)$/ }).focus();
+      await page.keyboard.press("Escape");
+      await expect(panel).toHaveCount(0);
+      await expect(row).toBeFocused();
+      expect(await writes(page)).toEqual([]);
+    });
+  }
+
   test("Performance keeps names readable and the table within its column", async ({ page }) => {
     for (const width of [768, 1024, 1280]) {
       for (const agent of ["", "profile:coder"]) {
@@ -265,7 +306,7 @@ test.describe("Olympus behaviour", () => {
     expect(names.slice(0, 2)).toEqual(["Researcher", "Coder"]); // worst success first
 
     await perf.locator('tr[data-agent="profile:coder"]').click();
-    const panel = page.getByRole("complementary", { name: "Performance of Coder" });
+    const panel = page.getByRole("dialog", { name: "Performance of Coder" });
     await expect(panel.locator(".olympus-facts")).toContainText("96% of 25");
     await expect(panel.locator(".olympus-facts")).toContainText("was 100% the 7 days before");
     await expect(perf.locator('tr[data-agent="profile:coder"] td[data-label="Trend"]')).toContainText("was 100% the 7 days before");
@@ -273,7 +314,7 @@ test.describe("Olympus behaviour", () => {
     await expect(terminal.locator("td")).toHaveText(["terminal", "15", "10", "67%"]);
 
     await panel.locator(".olympus-work-row").filter({ hasText: "Retry the flaky test until green" }).first().getByRole("button", { name: "Inspect run" }).click();
-    const run = page.getByRole("complementary", { name: "Run detail" });
+    const run = page.getByRole("dialog", { name: "Run detail" });
     await expect(run.locator("h2")).toHaveText("Retry the flaky test until green");
     await expect(run.locator(".olympus-run-outcome")).toContainText("Failed");
     await expect(run.locator(".olympus-step-error")).toHaveCount(9); // 8 failed terminal calls and the agent error
@@ -308,15 +349,15 @@ test.describe("Olympus behaviour", () => {
 
     // A bar opens that day's runs, each naming its agent; the same bar closes them.
     await busiest.click();
-    const dayPanel = page.getByRole("complementary", { name: /^Runs on / });
+    const dayPanel = page.getByRole("dialog", { name: /^Runs on / });
     await expect(dayPanel.locator(".olympus-census")).toContainText(peak + " runs");
     await expect(dayPanel.locator(".olympus-work-row")).toHaveCount(peak);
     await expect(dayPanel.locator(".olympus-work-row small").first()).toContainText(/^(Analyst|Coder|Default|Ops|Researcher|Reviewer|Writer) · /);
     await expect(busiest).toHaveAttribute("aria-pressed", "true");
     expect(new URL(page.url()).searchParams.get("day")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     await dayPanel.locator(".olympus-work-row").first().getByRole("button", { name: "Inspect run" }).click();
-    await expect(page.getByRole("complementary", { name: "Run detail" }).locator("h2")).toBeVisible();
-    await page.getByRole("complementary", { name: "Run detail" }).getByRole("button", { name: /^← Back to / }).click();
+    await expect(page.getByRole("dialog", { name: "Run detail" }).locator("h2")).toBeVisible();
+    await page.getByRole("dialog", { name: "Run detail" }).getByRole("button", { name: /^← Back to / }).click();
     await expect(dayPanel).toBeVisible();
     await busiest.click();
     await expect(dayPanel).toHaveCount(0);
@@ -326,7 +367,7 @@ test.describe("Olympus behaviour", () => {
     await perf.locator('tr[data-agent="profile:coder"]').click();
     const coderBar = panel.locator("button.olympus-token-day").filter({ hasNot: page.locator('[aria-label*=": 0 runs"]') }).first();
     await coderBar.click();
-    const coderDay = page.getByRole("complementary", { name: /^Runs on / });
+    const coderDay = page.getByRole("dialog", { name: /^Runs on / });
     await expect(coderDay.locator(".olympus-inspector-title p")).toHaveText("Coder");
     await expect(coderDay.locator(".olympus-work-row").first()).toBeVisible();
     await expect(coderDay.locator(".olympus-work-row small").first()).not.toContainText("Coder ·");
@@ -346,12 +387,30 @@ test.describe("Olympus behaviour", () => {
     await expect(page.locator('tr[data-agent="profile:default"] .olympus-now small')).toContainText(/^using web_extract \d+ (s|min) ago · for \d+ min$/);
   });
 
+  test("an answer survives resizing and Escape dismisses only its confirmation", async ({ page }) => {
+    await openPage(page, { state: "noisy", agent: "profile:researcher" });
+    const panel = page.locator(".olympus-inspector");
+    await panel.getByRole("button", { name: "Answer", exact: true }).click();
+    const field = panel.getByRole("textbox", { name: "Your answer" });
+    await field.fill("Start with the EU.");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator(".olympus-inspector:modal")).toHaveCount(1);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("Start with the EU.");
+    await page.keyboard.press("Escape");
+    await expect(field).toHaveCount(0);
+    await expect(panel).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    expect(await writes(page)).toEqual([]);
+  });
+
   test("Escape closes an open popover before the inspector", async ({ page }) => {
     await openPage(page, { state: "noisy", agent: "profile:reviewer" });
     await page.locator(".olympus-inspector .olympus-queue-item").getByRole("button", { name: "Reassign" }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: /^Reassign:/ })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: /^Reassign:/ })).toHaveCount(0);
     await expect(page.locator(".olympus-inspector")).toBeVisible();
   });
 
