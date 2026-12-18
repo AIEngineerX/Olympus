@@ -102,6 +102,16 @@ class AlertsTest(unittest.TestCase):
         self.assertEqual(by_key["answer"]["severity"], "critical")
         self.assertEqual(by_key["gateway-offline"]["severity"], "warning")
 
+    def test_delivery_cooldown_does_not_hide_an_execution_failure(self):
+        job = {"id": "private-id", "name": "digest", "enabled": True}
+        self._cron([{**job, "last_status": "delivery_failed", "last_delivery_error": "invalid target"}])
+        self.assertIn("Delivery failed", plugin_api.alert_report())
+        self._cron([{**job, "last_status": "error", "last_error": "timeout"}])
+        report = plugin_api.alert_report()
+        self.assertIn("Run failed", report)
+        self.assertIn("timeout (details hidden)", report)
+        self.assertEqual(plugin_api.alert_report(), "")
+
     def test_ready_tasks_do_not_need_the_assignee_gateway_while_another_runs(self):
         (self.home / "profiles" / "coder").mkdir(parents=True)
         self._kanban()

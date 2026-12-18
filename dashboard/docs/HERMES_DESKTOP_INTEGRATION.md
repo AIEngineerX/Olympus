@@ -6,9 +6,12 @@ to the same backend (`dashboard/plugin_api.py`).
 
 ## How the page is loaded
 
-- Installing the plugin copies `desktop/plugin.js` into
-  `$HERMES_HOME/desktop-plugins/olympus/`; the operator turns it on under
+- Hermes Desktop v1.0.6 reads the unified package at
+  `$HERMES_HOME/plugins/olympus/desktop/plugin.js`. Turn it on under
+  **Hermes Market → Plugins → Installed**. Earlier versions may show
   **Capabilities → Plugins**.
+- After an upgrade, verify the running gateway has loaded the new backend.
+  Closing Desktop can leave the gateway running with the previous version.
 - Desktop loads it uncompiled as an ES module. It may import only
   `@hermes/plugin-sdk`, `react` and `react/jsx-runtime`, so it uses
   `jsx()`/`jsxs()` instead of JSX.
@@ -26,7 +29,7 @@ to the same backend (`dashboard/plugin_api.py`).
 ## What the page shows today
 
 The operational queue comes first. Open Routines uses `nav.cron` to reach
-the Hermes list. Expand Advice for setup recommendations, session links and
+the Hermes list for the active profile. Expand Advice for setup recommendations, session links and
 fix tracking. Spend and backlog triage follow. The plugin never changes
 scheduled jobs. A newer, confirmed successful run can show a short recovery
 notice. That message describes execution and makes no claim of delivery.

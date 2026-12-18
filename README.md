@@ -16,7 +16,7 @@ problems it targets, and the Hermes issues that show people have them, are in
 - **Agents.** One row per agent (Hermes profile): status in a word, the task and
   tool it is on now, its helpers, last activity, and a week of runs with the
   failed ones marked. Above it, **Needs you**: every question waiting on an
-  answer (with the question the agent asked), failed or overdue cron job
+  answer (open Kanban to read it when labels are hidden), failed or overdue cron job
   (including a run Hermes recorded as OK in which every tool call failed),
   stalled or failing worker, blocked or unassigned task, offline gateway, and
   looping or expensive run, once each, with its action. Pick an agent to open
@@ -25,9 +25,10 @@ problems it targets, and the Hermes issues that show people have them, are in
   worked.
 ![The inspector for one agent beside the roster: what it needs, what it is doing now, its jobs and tasks](screenshots/inspector.png)
 
-- **Live.** Every open run as it happens, read again every five seconds: one
-  lane per agent with a run going, the run's source and elapsed time, the tool
-  it is on, and under it each subagent `delegate_task` opened that is still
+- **Live.** Every five seconds Olympus checks for open sessions active in
+  the last ten minutes. A quiet session can disappear while it is still open.
+  Each lane shows an agent, the run's source and elapsed time, the last
+  recorded tool and each subagent `delegate_task` opened that is still
   running, with its own last tool. Finished subagents fold under "Tasks done
   1 of 3, 1 failed" (from Hermes' own batch manifest) and open on a click. A
   strip of the last minute's tool calls marks the failed ones. Lanes with a
@@ -45,7 +46,7 @@ problems it targets, and the Hermes issues that show people have them, are in
 
 - **Floor.** Every agent at a fixed place in one frame, in name order, so the
   whole fleet reads from across a room: the agent's disc with a ring only when
-  it needs you (waiting breathes, failed and stalled hold still), what it is
+  it needs you (waiting, failed and stalled rings stay still), what it is
   on, the last minute's call count, and its subagents joined to it by
   hairlines. Nothing moves unless Hermes recorded it: a tool call expands one
   ring from the disc and fades (red for a failed call), a new subagent enters
@@ -99,8 +100,9 @@ Olympus links there.
 
 ## Install
 
-Requires Hermes Agent v0.21.6 or newer; verified against v0.22.5. No Python
-dependencies and no build step.
+Requires Hermes Agent v0.21.7 or newer for both direct and catalog installs.
+The dashboard was tested on v0.21.7, v1.0.6 and v1.0.7. Olympus needs no additional
+Python dependencies or build step.
 
 ```bash
 hermes plugins install AIEngineerX/Olympus
@@ -143,7 +145,9 @@ stores no credentials. Per request it reads, for each profile:
 - `cron/jobs.json` and `cron/usage_audit.jsonl`
 - `config.yaml` structure and flags (never values such as keys or base URLs)
 - which messaging platforms each profile has configured, as Hermes itself
-  reports it (Olympus never opens a profile's `.env`)
+  reports it. Hermes flags `channel_platforms_configured` as private.
+  Without it, Olympus sees explicitly enabled channels in config only.
+  Olympus never opens a profile's `.env`.
 - gateway process state, and the last 8 KB of the agent, gateway and error logs
 - `skills/` metadata and the skill hub lock
 
@@ -154,12 +158,17 @@ you install alerts.
 
 ## Hermes Desktop
 
-Desktop does not render web-dashboard tabs, so Olympus ships a Desktop page
-too (`desktop/plugin.js`). Installing the plugin copies it into
-`$HERMES_HOME/desktop-plugins/olympus/`; turn it on under **Capabilities →
-Plugins**. Today it shows the findings that need you (with sessions that open
-in Desktop and "I fixed this"), fix tracking, cron spend and backlog triage.
-The roster, queue and inspector are coming to Desktop next.
+Hermes Desktop v1.0.6 loads the page from the installed plugin's
+`desktop/plugin.js`. Open **Hermes Market → Plugins → Installed** and turn
+on Olympus. Earlier versions may show **Capabilities → Plugins** instead.
+
+**Needs you** shows incidents first. **Open Routines** opens the list for
+the active Hermes profile. Switch profiles there if the job belongs to a
+different agent. Expand **Advice** for recommendations and fix tracking.
+The web dashboard also has the full roster and job inspector.
+
+After upgrading, check that the gateway serving Olympus has reloaded the
+plugin. Closing the Desktop window can leave the old gateway running.
 
 ## Privacy
 

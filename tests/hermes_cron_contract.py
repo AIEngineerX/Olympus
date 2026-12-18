@@ -84,6 +84,14 @@ class HermesCronContract(unittest.TestCase):
                 self.assertEqual(rows[completed]["actions"], [])
                 denied(completed)
 
+            def check_alert(item):
+                report = plugin_api.alert_report(preview=True)
+                self.assertIn(item["failure_label"], report)
+                self.assertIn(item["job_label"], report)
+                self.assertIn(item["detail"], report)
+                for hidden in (job_id, first, "original", "Local destination unavailable"):
+                    self.assertNotIn(hidden, report)
+
             jobs.mark_job_run(job_id, True, delivery_error="Local destination unavailable")
             with self.subTest("successful execution and failed delivery are distinct"):
                 self.assertEqual(jobs.get_job(job_id)["last_status"], "delivery_failed")
@@ -96,6 +104,9 @@ class HermesCronContract(unittest.TestCase):
                 self.assertEqual(failed["link"], "/cron")
                 self.assertEqual(failed["actions"], [])
                 denied(first)
+                check_alert(failed)
+                self.assertIn("Delivery failed", plugin_api.alert_report())
+                self.assertEqual(plugin_api.alert_report(), "")
 
             for status, label in (("ok", "Previous delivery failed"), ("delivery_queued", "Delivery pending")):
                 with self.subTest(status=status):
@@ -107,6 +118,8 @@ class HermesCronContract(unittest.TestCase):
                     self.assertEqual(incident["failure_label"], label)
                     self.assertIn("previous delivery failed", incident["title"])
                     self.assertIsNone(incident["since"])
+                    check_alert(incident)
+                    self.assertEqual(plugin_api.alert_report(), "")
                     if status == "delivery_queued":
                         self.assertEqual(incident["pending_run_at"], inspect()[first]["last_run_at"])
 
@@ -122,11 +135,13 @@ class HermesCronContract(unittest.TestCase):
                 self.assertEqual(recovery["label"], "Default · " + failed["job_label"])
                 self.assertNotIn(failed["key"], {item["key"] for item in overview["needs_you"]})
                 self.assertEqual(overview["health"]["cron_count"], 2)
+                self.assertNotIn("Cron job", plugin_api.alert_report())
 
             with self.subTest("a pending delivery bridges a failed run and its confirmed recovery"):
                 from cron import delivery_queue, executions, scheduler
 
                 jobs.mark_job_run(job_id, False, error="script failed")
+                self.assertIn("Run failed", plugin_api.alert_report())
                 key = failed["key"]
                 self.assertIn(key, {item["key"] for item in plugin_api.overview()["needs_you"]})
                 execution = executions.create_execution(job_id, source="manual")["id"]

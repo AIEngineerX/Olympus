@@ -2,11 +2,10 @@ manifest_version: 1
 name: olympus
 label: Olympus
 version: "2.1.2"
-description: "Manage your Hermes agents: every agent on one list, what needs you, and how reliably their runs succeed, with confirmed controls through Hermes' own APIs."
+description: "Monitor Hermes agents, scheduled jobs and run reliability. Review incidents and confirm Kanban actions through Hermes."
 author: AIEngineerX
 license: MIT
 homepage: https://github.com/AIEngineerX/Olympus
 kind: standalone
-# Earliest Hermes SemVer release; it already gates user dashboard plugin APIs
-# on plugins.enabled and hot-mounts them after install.
-requires_hermes: ">=0.21.6"
+# Keep direct installs aligned with the reviewed Hermes catalog entry.
+requires_hermes: ">=0.21.7"

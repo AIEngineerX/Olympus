@@ -3564,6 +3564,38 @@ def agent_behaviour(sessions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return signals
 
 
+def _cron_failure(job: Dict[str, Any], label: str) -> tuple[str, str, str, Optional[str]]:
+    run_marker = None
+    detail = job.get("last_error")
+    if not EXPOSE_LOCAL_LABELS and detail == public_error("error"):
+        detail = None
+    if job.get("schedule_error"):
+        failure = "Scheduling error"
+        title = f"{label} has a scheduling error"
+        guidance = "Check the schedule and next run in Cron."
+    elif job.get("last_status") == "delivery_failed":
+        failure = "Delivery failed"
+        title = f"{label} ran successfully, but delivery failed"
+        guidance = "The job ran successfully. Check its destination before running it again."
+    elif job.get("_prior_delivery_error"):
+        pending = job["last_status"] == "delivery_queued"
+        run_marker = "pending_run_at" if pending else "silent_run_at"
+        failure = "Delivery pending" if pending else "Previous delivery failed"
+        title = f"{label}: the previous delivery failed"
+        detail = None
+        guidance = ("The previous delivery failed. Wait for the queued delivery before retrying."
+                    if pending else "The latest run was silent. Check the destination in Cron.")
+    elif job.get("tools_failed"):
+        failure = "Tool calls failed"
+        title = f"{label} ran, but every tool call failed"
+        guidance = "Review the tool calls in Cron."
+    else:
+        failure = "Run failed"
+        title = f"{label} failed on its last run"
+        guidance = "Check the last run in Cron."
+    return failure, title, detail or guidance, run_marker
+
+
 def build_needs_you(
     profiles: List[Dict[str, Any]],
     cron: List[Dict[str, Any]],
@@ -3655,37 +3687,10 @@ def build_needs_you(
         for job in jobs:
             label = display_name(job["label"], job["id"], "Job")
             if job.get("state") == "error":
-                run_marker = None
-                detail = job.get("last_error")
-                if not EXPOSE_LOCAL_LABELS and detail == public_error("error"):
-                    detail = None
-                if job.get("schedule_error"):
-                    failure = "Scheduling error"
-                    title = f"{label} has a scheduling error"
-                    guidance = "Check the schedule and next run in Cron."
-                elif job.get("last_status") == "delivery_failed":
-                    failure = "Delivery failed"
-                    title = f"{label} ran successfully, but delivery failed"
-                    guidance = "The job ran successfully. Check its destination before running it again."
-                elif job.get("_prior_delivery_error"):
-                    pending = job["last_status"] == "delivery_queued"
-                    run_marker = "pending_run_at" if pending else "silent_run_at"
-                    failure = "Delivery pending" if pending else "Previous delivery failed"
-                    title = f"{label}: the previous delivery failed"
-                    detail = None
-                    guidance = ("The previous delivery failed. Wait for the queued delivery before retrying."
-                                if pending else "The latest run was silent. Check the destination in Cron.")
-                elif job.get("tools_failed"):
-                    failure = "Tool calls failed"
-                    title = f"{label} ran, but every tool call failed"
-                    guidance = "Review the tool calls in Cron."
-                else:
-                    failure = "Run failed"
-                    title = f"{label} failed on its last run"
-                    guidance = "Check the last run in Cron."
+                failure, title, detail, run_marker = _cron_failure(job, label)
                 incident = _queue_item(
                     f"cron_failed:{job['id']}", "cron_failed", "critical", agent,
-                    title, detail or guidance,
+                    title, detail,
                     job.get("last_run_at"), [], "/cron",
                 )
                 incident.update(job_label=label, failure_label=failure)
@@ -4952,15 +4957,20 @@ def build_alerts(scan: Dict[str, Any], history: Dict[str, Any], now: Optional[fl
 
     for job in scan["cron"]:
         where = " / ".join(str(part) for part in (job.get("profile"), job.get("schedule")) if part)
-        name = f"{job.get('label')} ({where})" if where else str(job.get("label"))
+        label = display_name(job["label"], job["id"], "Job")
+        name = f"{label} ({where})" if where else label
         if job.get("state") == "error":
-            add(f"cron-failed:{job.get('id')}", "critical", f"Cron job {name} failed: {job.get('last_error') or 'last run reported an error'}.")
+            failure, _, detail, marker = _cron_failure(job, label)
+            # A silent or queued run continues the previous delivery incident.
+            # A new execution failure must still alert during its cooldown.
+            stage = "delivery" if marker or failure == "Delivery failed" else failure
+            add(f"cron-failed:{job['id']}:{stage}", "critical", f"Cron job · {name} — {failure}. {detail}")
             continue
         due = parse_iso_ts(job.get("next_run_at"))
         # An offline gateway explains every overdue job it owns; that alert says so once.
         if job.get("enabled") and due is not None and now - due > CRON_OVERDUE_SECONDS and cron_profile(job) not in offline:
             late = int((now - due) // 60)
-            add(f"cron-overdue:{job.get('id')}", "critical", f"Cron job {name} is {late} min overdue; the cron ticker may have stopped.")
+            add(f"cron-overdue:{job.get('id')}", "critical", f"Cron job · {name} is {late} min overdue. Check the schedule and gateway in Cron.")
 
     for task in tasks:
         if task.get("status") == "blocked" and task.get("block_kind") == "needs_input":

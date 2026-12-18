@@ -5,7 +5,7 @@ Olympus is a dashboard tab (`dashboard/dist/*`) plus a FastAPI router
 
 ## When Hermes mounts the Olympus API
 
-Verified against Hermes v0.22.5 (`hermes_cli/web_server_dashboard.py`,
+Verified on Hermes v0.21.7 and v1.0.6 (`hermes_cli/web_server_dashboard.py`,
 `_plugin_api_mount_skip_reason`):
 
 | Plugin source | Python `api` imported? |
@@ -21,8 +21,11 @@ With `plugins.isolation: host`, non-bundled plugin APIs run in the profile's
 plugin host process and Hermes forwards `/api/plugins/olympus/*` to it through
 an ASGI bridge. Responses are buffered, which suits Olympus' JSON routes.
 
-The earliest SemVer release with this behaviour is v0.21.6, which is the
-`requires_hermes` floor in `plugin.yaml`.
+The supported minimum is **v0.21.7** for both direct and catalog installs.
+The dashboard enablement check also worked on v0.21.6, but the
+[Hermes catalog review](https://github.com/NousResearch/hermes-agent/commit/41465b8cdc7fff58e5dc998b1d8c2a356459d166)
+set v0.21.7 as the minimum. Keep `plugin.yaml` and the catalog entry aligned
+per the [catalog rules](https://hermesagent.com/docs/developer-guide/plugins/catalog-submission).
 
 ## Diagnose the active mode
 

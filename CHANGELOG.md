@@ -6,15 +6,34 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### 2.1.2 release candidate 3
+### Changed
 
 - **Safety change.** Manage jobs in Hermes Cron. Olympus no longer offers
   Pause, Resume, Run now or Pause all. Older tabs cannot resolve cron
   actions against the upgraded backend. Close open tabs before upgrading.
+  Requests already sent to Hermes cannot be recalled.
+- Direct installs now require Hermes Agent v0.21.7 or newer, matching the
+  catalog. Users on v0.21.6 should update Hermes before upgrading Olympus.
+- Desktop and the dashboard put incidents first and group setup suggestions
+  under Advice. Both follow the host theme and reduced-motion preferences.
+- A short notice confirms a successful run after a failure, even when
+  delivery takes several checks. It does not confirm receipt.
+
+### Fixed
+
+- Cron alerts now use the same short job label and diagnosis as Needs you.
+  A delivery failure no longer suppresses a later run failure.
+- On small screens, Needs you shows one item first so agents stay in view.
+  Open the full queue to see the remaining items.
 - Job status distinguishes completed jobs from paused jobs and preserves
   failures on the last run. Historical actions remain visible.
 - Monitoring and cost attribution distinguish copied job IDs across profiles.
   Existing cron alerts may repeat once after upgrade.
+- A silent run or pending delivery no longer turns a previous delivery
+  error into a reported execution failure. Recovery notices respect the
+  latest privacy settings.
+- Desktop keeps critical worker failures visible when no matching task
+  appears in the queue.
 - Gateway checks use a real Hermes process. Authenticated dashboard checks
   now fail on rejected API requests.
 
@@ -393,6 +412,7 @@ credentials, or config.
 - `verify` workflow runs backend compile, backend unit tests, frontend parse,
   whitespace check, and the visual smoke on push and pull request.
 
+[Unreleased]: https://github.com/AIEngineerX/Olympus/compare/v2.1.1...HEAD
 [2.1.1]: https://github.com/AIEngineerX/Olympus/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/AIEngineerX/Olympus/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/AIEngineerX/Olympus/compare/v2.0.0...v2.0.1

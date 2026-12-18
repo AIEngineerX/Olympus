@@ -832,15 +832,14 @@
   // How the agent's own sessions behave: what Kanban cannot show.
   function WorkingSection({ working, usage, ctx }) {
     const w = working || {};
-    if (w.sessions === 0) return el(InspectorSection, { title: "How it's working" },
-      el("p", { className: "olympus-muted" }, "No sessions recorded in the last 7 days. Jobs that run without a model can still appear under Scheduled."));
+    const sampled = w.sessions !== 0;
     const tools = asList(w.top_tools);
     const signals = asList(w.signals);
     return el(InspectorSection, { title: "How it's working" },
       el("dl", { className: "olympus-facts" },
-        el("div", null, el("dt", null, "Typical run"), el("dd", null, w.median_run_seconds == null ? "No finished runs" : formatDuration(w.median_run_seconds) + (w.p90_run_seconds != null ? ", slow " + formatDuration(w.p90_run_seconds) : ""))),
-        el("div", null, el("dt", null, "Tools per run"), el("dd", null, String(w.tools_per_session || 0))),
-        el("div", null, el("dt", null, "Tokens per call"), el("dd", null, formatTokens(w.tokens_per_call))),
+        sampled && el("div", null, el("dt", null, "Typical run"), el("dd", null, w.median_run_seconds == null ? "No finished runs" : formatDuration(w.median_run_seconds) + (w.p90_run_seconds != null ? ", slow " + formatDuration(w.p90_run_seconds) : ""))),
+        sampled && el("div", null, el("dt", null, "Tools per run"), el("dd", null, String(w.tools_per_session || 0))),
+        sampled && el("div", null, el("dt", null, "Tokens per call"), el("dd", null, formatTokens(w.tokens_per_call))),
         el("div", null, el("dt", null, "Cost this week"), el("dd", null, formatMoney(usage && usage.cost_7d_usd)))
       ),
       tools.length ? el("p", { className: "olympus-tool-mix" },
@@ -854,8 +853,10 @@
           el("small", null, signal.detail),
           el(SessionLinks, { targets: signal.sessions })
         )
-      ))) : el("p", { className: "olympus-muted" }, "No loop, cost or context warnings in the sessions checked."),
-      el("small", { className: "olympus-muted" }, "From " + (w.window || "recent sessions") + ". ",
+      ))) : el("p", { className: "olympus-muted" }, sampled
+        ? "No loop, cost or context warnings in the sessions checked."
+        : "No sessions for this agent in the latest scan."),
+      el("small", { className: "olympus-muted" }, sampled && "From " + (w.window || "recent sessions") + ". ",
         el("button", { type: "button", className: "olympus-link-button", onClick: ctx.openPerformance }, "See run performance"))
     );
   }

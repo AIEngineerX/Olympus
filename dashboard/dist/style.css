@@ -2600,8 +2600,8 @@ button.olympus-token-day {
    needs you, then name, status word, what it is on, the last minute's call
    count, and its subagents as rows joined to the node by hairline spokes.
    Motion only from Hermes' records: a tool call expands one ring from the
-   node and fades, a new subagent enters from the node as its spoke draws,
-   a waiting ring breathes. Idle and finished never move. Flat throughout:
+   node and fades, a new subagent enters from the node as its spoke draws.
+   Waiting, idle and finished stay still. Flat throughout:
    no shadow, filter, gradient or blur. */
 .olympus-page .olympus-floor-census {
   margin: 0 0 12px;

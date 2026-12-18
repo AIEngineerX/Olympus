@@ -23,6 +23,15 @@ function bannerItem(page, text) {
 }
 
 test.describe("Olympus behaviour", () => {
+  test("an empty session sample keeps weekly cost and performance accessible", async ({ page }) => {
+    await openPage(page, { state: "noisy", agent: "profile:ops" });
+    const panel = page.locator(".olympus-inspector");
+    await expect(panel.getByText("Cost this week", { exact: true })).toBeVisible({ timeout: 3000 });
+    await expect(panel.getByText(/No sessions for this agent in the latest scan/)).toBeVisible();
+    await panel.getByRole("button", { name: "See run performance" }).click();
+    await expect(page).toHaveURL(/view=performance/);
+  });
+
   test("queue, answers and agent tables fit the space left by Hermes", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     for (const width of [320, 390, 768, 1024, 1280]) {
