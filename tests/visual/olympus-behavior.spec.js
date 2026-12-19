@@ -210,7 +210,7 @@ test.describe("Olympus behaviour", () => {
     await popover.getByRole("textbox", { name: "Your answer" }).fill("Cover the EU market first.");
     await confirm.click();
 
-    await expect(page.locator(".olympus-notice")).toHaveText("Answer posted; back to ready: Which market should the pricing study cover?");
+    await expect(page.locator(".olympus-notice")).toContainText("Request accepted · status unverified: Which market should the pricing study cover?");
     await expect(page.locator(".olympus-banner .olympus-count")).toHaveText("8");
     const sent = await writes(page);
     expect(sent.slice(0, 2)).toEqual([
@@ -233,7 +233,7 @@ test.describe("Olympus behaviour", () => {
     await popover.getByRole("combobox").selectOption({ label: "Coder" });
     await popover.getByRole("button", { name: "Confirm" }).click();
 
-    await expect(page.locator(".olympus-notice")).toContainText("Reassigned: Review PR 412: payment retries");
+    await expect(page.locator(".olympus-notice")).toContainText("Request accepted · status unverified: Review PR 412: payment retries");
     const sent = await writes(page);
     expect(sent[0]).toEqual({
       method: "POST",
@@ -251,7 +251,7 @@ test.describe("Olympus behaviour", () => {
     await popover.getByRole("combobox").selectOption({ label: "Analyst" });
     await popover.getByRole("button", { name: "Confirm" }).click();
 
-    await expect(page.locator(".olympus-notice")).toContainText("Assigned: Summarise this week's support tickets");
+    await expect(page.locator(".olympus-notice")).toContainText("Request accepted · status unverified: Summarise this week's support tickets");
     const sent = await writes(page);
     expect(sent[0].body).toEqual({ profile: "analyst", reclaim_first: false, reason: "Reassigned from Olympus" });
     expect(new URLSearchParams(sent[1].query).get("agent")).toBe("profile:analyst");

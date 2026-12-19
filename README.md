@@ -56,13 +56,19 @@ History shows up to 24 routines that Olympus can identify reliably and 21 attemp
 
 In this sample, Athena is using all three slots. Apollo has two free and matches both required skill folders. Iris is idle but matches only one. Check permissions and dependencies in Hermes before deciding.
 
+**Open Kanban** from Needs you or a handoff preview opens the board on the active Desktop connection. Check the board and owner before acting. If Kanban is off, use **Check plugin** to find it in Hermes Market.
+
 Use **Add to party** to choose profiles for this session. Select **Preview handoff** on an owner with a ready task that lists comparable skills. With no other party members, Olympus compares reserves. **No work moves.** [How the comparison works](PANTHEON.md#what-the-prototype-can-decide)
 
 ## Controls and privacy
 
 Olympus monitors scheduled jobs. To make changes, choose **Open Cron** in the dashboard or **Open Routines** in Desktop. Check the profile and job in Hermes first. Routines opens the active profile's list.
 
-The dashboard can answer, retry, reclaim, reassign or assign Kanban work through Hermes. Each action asks for confirmation and records the result. Answer posts a comment, rechecks the task and then requests Ready. If the comment was posted but the move could not be confirmed, close the dialog and check Kanban before posting again.
+An expired claim with recent activity or still inside the one-hour grace period prompts a worker check. Olympus withholds Reclaim and Reassign while that warning applies. A repeated block that reaches Triage appears in **Needs you**.
+
+The dashboard can answer, retry, reclaim, reassign or assign Kanban work through Hermes. Each action asks for confirmation. Olympus reads the card again and shows the observed phase. A reclaimed review can return to **Review**. Changing the owner of a blocked card leaves it **Blocked**.
+
+If the state is unverified or the action log could not be confirmed, check the board before repeating an action. Answer posts a comment, rechecks the task and then requests Ready. If the comment was posted but the move could not be confirmed, close the dialog and check Kanban before posting again.
 
 Refresh Olympus after an upgrade. If a task or agent changes before confirmation, review it again. Hermes handles the final write separately. Keep controls off on shared boards where simultaneous edits could repeat work.
 

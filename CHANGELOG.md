@@ -13,9 +13,18 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Preview a handoff for a ready task with explicit skill requirements.
   Compare local skill folders and free slots without moving the task.
   Confirm permissions and dependencies separately in Hermes.
+- Open Kanban from Desktop findings and handoff previews. See elapsed
+  time and repeated blockers that Hermes moved to Triage.
+- Use the Desktop rose loader on slow reads, reveal the summit once and
+  briefly highlight new incidents. Respect reduced motion and keep party
+  selection immediate.
 
 ### Fixed
 
+- Check claim expiry again at confirmation. A recent heartbeat or an
+  expired claim inside the grace period no longer triggers a stall alarm.
+- Read the board after a Kanban action. Show Review after reclaim when
+  observed, flag cards that remain blocked and report log failures separately.
 - Recheck Kanban instructions, execution settings, ownership, worker claims
   and profile identity at confirmation. Recheck after posting an answer.
   If the move to Ready fails, show the posted result and remove Retry.

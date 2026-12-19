@@ -318,22 +318,21 @@
     }));
   }
 
-  function logAction(action, subject, agentId, ok, detail) {
-    if (action.id === "fix") return Promise.resolve();
+  const LOG_WARNING = "Could not confirm the action log. Check Kanban before acting again.";
+
+  async function logAction(action, subject, agentId, ok, detail, destination) {
+    if (action.id === "fix") return { recorded: true };
     const params = new URLSearchParams({ action: action.id, kind: action.target.kind, ref: action.target.ref, label: subject, ok: ok ? "true" : "false" });
     if (agentId) params.set("agent", agentId);
+    if (action.target.board) params.set("board", action.target.board);
+    if (destination) params.set("destination", destination);
     if (detail) params.set("detail", detail);
-    return SDK.fetchJSON(API + "/actions?" + params.toString(), { method: "POST" }).catch(() => undefined);
+    try {
+      return await SDK.fetchJSON(API + "/actions?" + params.toString(), { method: "POST" });
+    } catch {
+      return { recorded: false };
+    }
   }
-
-  const DONE_TEXT = {
-    answer: "Answer posted; back to ready",
-    retry: "Moved back to ready",
-    reclaim: "Worker stopped; back to ready",
-    reassign: "Reassigned",
-    assign: "Assigned",
-    fix: "Tracking your fix"
-  };
 
   function ActionButton({ action, subject, agentId, agents, controls, onDone, primary }) {
     const [open, setOpen] = useState(false);
@@ -386,22 +385,27 @@
 
     const name = action.target.name || subject;
 
-    function confirm() {
+    async function confirm() {
       setPhase("pending");
       setMessage("");
-      performAction(action, { text: text.trim(), agent: selected })
-        .then(() => {
-          setPhase("done");
-          setOpen(false);
-          logAction(action, name, agentId || selected?.id, true, null);
-          onDone(DONE_TEXT[action.id] + ": " + name);
-        })
-        .catch((error) => {
-          const reason = toErrorMessage(error);
-          setPhase(error instanceof AnswerPosted ? "posted" : "failed");
-          setMessage(reason);
-          logAction(action, name, agentId || selected?.id, false, reason);
-        });
+      const owner = agentId || selected?.id;
+      try {
+        await performAction(action, { text: text.trim(), agent: selected });
+      } catch (error) {
+        const reason = toErrorMessage(error);
+        const log = await logAction(action, name, owner, false, reason);
+        setPhase(error instanceof AnswerPosted ? "posted" : "failed");
+        setMessage(log?.recorded ? reason : reason + " " + LOG_WARNING);
+        if (!log?.recorded) onDone(null, true);
+        return;
+      }
+      const log = await logAction(action, name, owner, true, null, selected?.pin_key);
+      const result = action.id === "fix" ? "Tracking your fix" : log?.outcome || "Request accepted · status unverified";
+      setMessage(result);
+      setPhase("done");
+      setOpen(false);
+      onDone(result + ": " + name, !log?.recorded, action.id !== "fix" &&
+        (!log?.outcome || log.check_board));
     }
 
     const blocked = (action.id === "answer" && !text.trim()) || (needsAgent && !selected) || phase === "pending";
@@ -419,7 +423,7 @@
         event.stopPropagation();
       }
     },
-      phase === "done" ? el("span", { className: "olympus-action-done", role: "status" }, DONE_TEXT[action.id] || "Done") : el("button", {
+      phase === "done" ? el("span", { className: "olympus-action-done", role: "status" }, message) : el("button", {
         type: "button",
         ref: trigger,
         className: cx("olympus-button", primary && "olympus-button-primary"),
@@ -521,7 +525,7 @@
       ),
       el("p", { className: "olympus-census", "aria-live": "polite" },
         data && data.agents ? census(summary, data.agents.agents) : data && data.static ? "Agents only: the Olympus backend is off" : "Reading your agents…"),
-      el("div", { className: "olympus-summit", "aria-hidden": "true" }),
+      el("div", { className: cx("olympus-summit", data?.reveal && "olympus-ink"), "aria-hidden": "true" }),
       el("div", { className: "olympus-header-meta" },
         el("span", { className: "olympus-updated" }, loading && !data ? "Loading" : updated ? "Updated " + updated : ""),
         chrome ? el("nav", { className: "olympus-views", "aria-label": "Olympus views" },
@@ -564,7 +568,7 @@
     const subject = item.title;
     const incident = item.kind === "cron_failed" && item.failure_label && item.job_label;
     const since = item.since ? (item.kind === "cron_failed" ? ago(item.since, ctx.now) : elapsed(item.since, ctx.now)) : null;
-    return el("li", { className: cx("olympus-queue-item", own && "olympus-queue-item-own", incident && "olympus-incident") },
+    return el("li", { className: cx("olympus-queue-item", Date.now() - item.arrived < 500 && "olympus-new", own && "olympus-queue-item-own", incident && "olympus-incident") },
       own || incident ? null : el(Avatar, { agent: item.agent && ctx.agentById[item.agent.id] || item.agent }),
       el("div", { className: "olympus-queue-text" },
         incident ? el("span", { className: "olympus-incident-stage" }, item.failure_label,
@@ -1050,6 +1054,7 @@
           el("a", { key: "open", className: "olympus-link", href: routeLink("/profiles") }, "Open in Hermes")
         ]
       }),
+      ctx.feedback,
       error ? el("p", { className: "olympus-error-text", role: "alert" }, "Could not load this agent: " + error) : null,
       !detail && !error ? el(RosterSkeleton) : null,
       detail && detail.start_gateway ? el("p", { className: "olympus-note" }, "No active gateway detected for this profile. To start one, use ", el("code", null, detail.start_gateway), ".") : null,
@@ -2679,6 +2684,8 @@
     const [sort, setSort] = useState("status");
     const [pins, setPins] = useState([]);
     const [notice, setNotice] = useState(null);
+    const [logWarning, setLogWarning] = useState(false);
+    const incidentKeys = useRef(null);
     const [recovered, setRecovered] = useState([]);
     const previousQueue = useRef([]);
     useEffect(() => {
@@ -2740,7 +2747,11 @@
           }
           setRecovered(confirmed);
           previousQueue.current = watching;
-          setData(next);
+          const prior = incidentKeys.current;
+          const items = asList(next.needs_you);
+          incidentKeys.current = new Set(items.map(item => item.key));
+          setData({ ...next, reveal: !prior && received - started >= 180,
+            needs_you: items.map(item => prior && !prior.has(item.key) ? { ...item, arrived: Date.now() } : item) });
           setError(null);
           window.requestAnimationFrame(() => {
             if (!mounted.current) return;
@@ -2855,14 +2866,15 @@
 
     // After a control succeeds, say so (the item it fixed usually leaves the
     // queue on the refresh) and refresh at once so the change shows.
-    function onActionDone(message) {
+    function onActionDone(message, missedLog, checkBoard) {
+      if (missedLog) setLogWarning(true);
       if (message) {
-        setNotice(message);
+        setNotice({ message, checkBoard });
         window.clearTimeout(noticeTimer.current);
         noticeTimer.current = window.setTimeout(() => setNotice(null), NOTICE_MS);
       }
       window.clearTimeout(pollTimer.current);
-      if (!inFlight.current) load();
+      if (message !== null && !inFlight.current) load();
     }
 
     // A glance popup (the browsers without Document Picture-in-Picture)
@@ -2954,7 +2966,13 @@
       openPerformance: () => changeView("performance"),
       // A session's steps live in the run view under Performance.
       openRun: openRunHere,
-      onActionDone
+      onActionDone,
+      feedback: el(React.Fragment, null,
+        el("p", { className: cx("olympus-notice", notice && "olympus-notice-shown", notice?.checkBoard && "olympus-check-board"), role: "status" },
+          notice?.message || "", notice?.checkBoard ? el("a", { className: "olympus-link", href: routeLink("/kanban") }, "Open Kanban") : null),
+        logWarning ? el("div", { className: "olympus-log-warning", role: "alert" },
+          LOG_WARNING,
+          el("button", { type: "button", className: "olympus-button", onClick: () => setLogWarning(false) }, "Dismiss")) : null)
     };
     const open = selected && (agentById[selected] || detail);
 
@@ -2984,7 +3002,7 @@
 
     return el("div", { className: cx("olympus-page", (view === "live" || view === "floor") && livePoll.error && "olympus-stale") },
       el(Header, { data, view, onView: changeView, loading, now, popout }),
-      el("p", { className: cx("olympus-notice", notice && "olympus-notice-shown"), role: "status" }, notice || ""),
+      open && view === "agents" && !error ? null : ctx.feedback,
       body
     );
   }

@@ -24,6 +24,12 @@ the `/olympus` route. It reads Olympus data through `ctx.rest` and uses
 jobs stay read-only in both hosts. The dashboard can also confirm Kanban
 changes through Hermes. Desktop does not expose those controls.
 
+Open Kanban uses the SDK route `/kanban` on the active connection.
+Verify the displayed board and owner. The link opens the board page
+without selecting a card or switching boards. When Hermes redirects
+to Chat because Kanban is disabled, **Check plugin** opens the plugin
+settings. Olympus never enables another plugin automatically.
+
 ## What the page shows today
 
 The operational queue comes first on Agents. Pin a profile for the current

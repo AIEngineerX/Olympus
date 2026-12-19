@@ -4,13 +4,14 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import closing
 from pathlib import Path
 
 
 class HermesKanbanContract(unittest.TestCase):
-    def test_retry_accepts_current_card_and_refuses_completed_work(self):
+    def test_live_claims_confirmations_and_outcomes(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             os.environ.update(HERMES_HOME=tmp, HERMES_KANBAN_HOME=tmp, HERMES_DISABLE_LAZY_INSTALLS="1",
@@ -19,12 +20,42 @@ class HermesKanbanContract(unittest.TestCase):
             os.environ.pop("HERMES_KANBAN_BOARD", None)
             (home / "config.yaml").write_text("dashboard:\n  olympus:\n    controls: true\n")
             sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-            from hermes_cli import kanban_db, kanban_db_connect
+            from hermes_cli import kanban_db, kanban_db_connect, kanban_db_dispatch
             from plugins.kanban.dashboard import plugin_api as kanban
             from dashboard import plugin_api as olympus
 
             self.assertEqual(kanban_db.kanban_db_path().resolve(), (home / "kanban.db").resolve())
             with closing(kanban_db_connect.connect()) as con:
+                review = kanban_db.create_task(con, title="Private review", assignee="writer")
+                self.assertTrue(kanban_db.request_review(con, review, reviewer="default", summary="Review"))
+                self.assertTrue(kanban_db.claim_review_task(con, review, ttl_seconds=3))
+                card, = olympus.scan_hermes()["kanban"]["_tasks"]
+                self.assertTrue(olympus.resolve("task", card["id"], card["board"], card["_revision"])["found"])
+                time.sleep(3.1)
+                self.assertFalse(olympus.resolve("task", card["id"], card["board"], card["_revision"])["found"])
+                self.assertTrue(kanban_db_dispatch.heartbeat_worker(con, review))
+                self.assertEqual(kanban.list_diagnostics(board="default", severity=None)["count"], 0)
+                overview = olympus.overview()
+                self.assertFalse(any(i["kind"] == "stalled" for i in overview["needs_you"]))
+                warning, = [i for i in overview["needs_you"] if i["kind"] == "claim"]
+                self.assertEqual(warning["severity"], "warning")
+                self.assertIn("recent heartbeat", warning["detail"])
+                self.assertFalse(warning["actions"])
+                owner = warning["agent"]["id"]
+                self.assertFalse(olympus.agent(owner)["agent"]["live"])
+                self.assertTrue(overview["pantheon"]["loads"][owner]["uncertain"])
+                self.assertFalse(olympus.agent(owner)["kanban"]["running"][0]["actions"])
+                self.assertFalse(any(a["key"].startswith("worker-stalled:") for a in
+                                     olympus.build_alerts(olympus.scan_hermes(), {"days": []}, time.time())))
+                # Hermes restores the review phase even when the request succeeded.
+                kanban.reclaim_task_endpoint(review, kanban.ReclaimBody(reason="Test"), board="default")
+                card, = olympus.scan_hermes()["kanban"]["_tasks"]
+                result = olympus.log_action("reclaim", "task", card["id"], "Task", True, board=card["board"])
+                self.assertTrue(result["recorded"])
+                self.assertFalse(result["check_board"])
+                self.assertEqual(result["outcome"], "Claim released · Review")
+                self.assertNotIn("Private review", json.dumps(result))
+
                 for completed in (True, False):
                     with self.subTest(completed=completed):
                         task = kanban_db.create_task(con, title="Review draft", assignee="default")
@@ -59,6 +90,31 @@ class HermesKanbanContract(unittest.TestCase):
                             self.assertEqual(found["task_id"], task)
                             kanban.update_task(task, kanban.UpdateTaskBody(status="ready"), board=found["board"])
                         self.assertEqual(kanban_db.get_task(con, task).status, "done" if completed else "ready")
+
+                self.assertTrue(kanban_db.block_task(con, task, kind="capability", reason="Needs a skill"))
+                self.assertEqual(kanban_db.get_task(con, task).status, "triage")
+                repeated, = [i for i in olympus.overview()["needs_you"] if i["kind"] == "repeat_block"]
+                self.assertFalse(repeated["actions"])
+                task = kanban_db.create_task(con, title="Blocked draft", assignee="default")
+                self.assertTrue(kanban_db.block_task(con, task, kind="capability", reason="Needs a skill"))
+                target = current_retry()
+                kanban.reassign_task_endpoint(task, kanban.ReassignBody(profile="writer"), board="default")
+                for pin, expected in ((olympus.profile_pin("writer"), "Reassigned · Still blocked"),
+                                      (olympus.profile_pin("other"), "Different owner · Still blocked")):
+                    result = olympus.log_action("reassign", "task", target["ref"], "Task", True,
+                                                board=target["board"], destination=pin)
+                    self.assertEqual(result["outcome"], expected)
+                    self.assertTrue(result["check_board"])
+                result = olympus.log_action("retry", "task", target["ref"], "Task", True, board="missing")
+                self.assertIn("unverified", result["outcome"])
+                with closing(olympus.history_db()) as history:
+                    history.execute("CREATE TRIGGER reject_log BEFORE INSERT ON actions "
+                                    "BEGIN SELECT RAISE(ABORT, 'storage unavailable'); END")
+                    history.commit()
+                result = olympus.log_action("reassign", "task", target["ref"], "Task", True,
+                                            board=target["board"], destination=olympus.profile_pin("writer"))
+                self.assertFalse(result["recorded"])
+                self.assertEqual(result["outcome"], "Reassigned · Still blocked")
 
 
 if __name__ == "__main__":

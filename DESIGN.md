@@ -151,6 +151,10 @@ the inspector sitting beside the roster.
 - **Artwork** follows the [Desktop design system](https://github.com/NousResearch/hermes-agent/blob/364f6582025d4c9c85690e1030924699f175b02d/apps/desktop/DESIGN.md#artwork).
   Leave the window background to Hermes. Use the original 3:1 summit engraving
   in the header at wide sizes only. Use the active foreground as ink.
+  After a slow first read, reveal it once over 540 ms. The connection
+  wing belongs to Hermes. Use the SDK rose loader after 180 ms on Desktop.
+  Highlight only new queue entries. Keep selection instant and show elapsed
+  time in text. Skip these effects for reduced motion.
 - **Agent portraits** use the SDK AgentOrb on Desktop. Resolve saved artwork
   only for visible labels on the active connection. Private rows override the
   image, color, index and inversion. Older SDKs keep silhouette marks.

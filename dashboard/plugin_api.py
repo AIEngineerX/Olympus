@@ -2156,21 +2156,16 @@ def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
                 title = public_label(raw_title, public_task_id, "task")
                 created_at = row_value(t, "created_at")
                 started_at = row_value(t, "started_at")
-                heartbeat = row_value(t, "last_heartbeat_at")
-                claim_expires = row_value(t, "claim_expires")
                 failures = int(row_value(t, "consecutive_failures", 0) or 0)
 
-                if status == "running":
-                    stale_by_heartbeat = heartbeat and now - int(heartbeat) > KANBAN_HEARTBEAT_STALE_SECONDS
-                    expired_claim = claim_expires and int(claim_expires) < now
-                    if stale_by_heartbeat or expired_claim:
-                        add_attention(
-                            "critical",
-                            f"Stale running task: {title}",
-                            f"{public_assignee} has a running task with stale heartbeat or expired claim.",
-                            slug,
-                            public_task_id,
-                        )
+                worker = _worker_state(t)
+                stale = task_stale_reason(worker, now)
+                claim_warning = _claim_warning(worker, now)
+                if stale:
+                    add_attention("critical", f"Stale running task: {title}",
+                                  f"{public_assignee}'s {stale}.", slug, public_task_id)
+                elif claim_warning:
+                    add_attention("warning", f"Claim expired: {title}", claim_warning, slug, public_task_id)
                 if status == "ready" and not assignee:
                     add_attention("warning", f"Ready task is unassigned: {title}", "Dispatcher cannot claim ready work without an assignee.", slug, public_task_id)
                 if status == "ready" and assignee and profile_gateway.get(assignee) not in ("running", None):
@@ -2212,8 +2207,9 @@ def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
                     "created_at": ts_to_iso(created_at),
                     "started_at": ts_to_iso(started_at),
                     "completed_at": ts_to_iso(row_value(t, "completed_at")),
-                    "last_heartbeat_at": ts_to_iso(heartbeat),
-                    "claim_expires_at": ts_to_iso(claim_expires),
+                    "last_heartbeat_at": worker["last_heartbeat_at"],
+                    "claim_expires_at": worker["claim_expires_at"],
+                    "_claim_warning": claim_warning,
                     "worker_ref": public_ref(row_value(t, "worker_pid"), "pid"),
                     "current_run_ref": public_ref(row_value(t, "current_run_id"), "run"),
                     "max_runtime_seconds": row_value(t, "max_runtime_seconds"),
@@ -2605,26 +2601,34 @@ def is_failed_run(run: Dict[str, Any]) -> bool:
     return run.get("status") in FAILED_RUN_STATUSES or run.get("outcome") in FAILED_RUN_OUTCOMES
 
 
+def _worker_state(row: sqlite3.Row) -> Dict[str, Any]:
+    return {"status": row_value(row, "status"), "last_heartbeat_at": ts_to_iso(row_value(row, "last_heartbeat_at")),
+            "claim_expires_at": ts_to_iso(row_value(row, "claim_expires"))}
+
+
+def _claim_warning(task: Dict[str, Any], now: float) -> Optional[str]:
+    claim = parse_iso_ts(task.get("claim_expires_at"))
+    if task.get("status") != "running" or claim is None or claim > now or task_stale_reason(task, now):
+        return None
+    heartbeat = parse_iso_ts(task["last_heartbeat_at"])
+    if heartbeat is not None and now - heartbeat <= KANBAN_HEARTBEAT_STALE_SECONDS:
+        return "Hermes recorded a recent heartbeat."
+    return "Worker activity is unconfirmed."
+
+
 def task_stale_reason(task: Dict[str, Any], now: Optional[float] = None) -> Optional[str]:
     if task.get("status") != "running":
         return None
     now = time.time() if now is None else now
-    try:
-        heartbeat = task.get("last_heartbeat_at")
-        if heartbeat:
-            ts = datetime.fromisoformat(str(heartbeat).replace("Z", "+00:00")).timestamp()
-            if now - ts > KANBAN_HEARTBEAT_STALE_SECONDS:
-                return "heartbeat is stale"
-    except Exception:
-        pass
-    try:
-        claim = task.get("claim_expires_at")
-        if claim:
-            ts = datetime.fromisoformat(str(claim).replace("Z", "+00:00")).timestamp()
-            if ts < now:
-                return "claim expired"
-    except Exception:
-        pass
+    # An unexpired claim or one inside the Hermes grace period can still progress.
+    claim = parse_iso_ts(task.get("claim_expires_at"))
+    if claim is not None and now - claim < KANBAN_HEARTBEAT_STALE_SECONDS:
+        return None
+    heartbeat = parse_iso_ts(task.get("last_heartbeat_at"))
+    if heartbeat is not None:
+        return "heartbeat is stale" if now - heartbeat > KANBAN_HEARTBEAT_STALE_SECONDS else None
+    if claim is not None:
+        return "claim expired over an hour ago without a heartbeat"
     return None
 
 
@@ -3505,7 +3509,7 @@ AGENT_STATUS_ORDER = list(AGENT_STATUS_LABELS)
 AGENT_ACTIVITY_DAYS = 7
 _PIN_SALT = os.urandom(16)
 FAILING_TASK_ATTEMPTS = 2
-QUEUE_KIND_ORDER = ("answer", "stalled", "cron_failed", "failing", "blocked", "offline", "cron_overdue", "unassigned", "behaviour", "finding")
+QUEUE_KIND_ORDER = ("answer", "stalled", "claim", "cron_failed", "failing", "blocked", "repeat_block", "offline", "cron_overdue", "unassigned", "behaviour", "finding")
 ACTION_LABELS = {
     "answer": "Answer",
     "retry": "Retry",
@@ -3619,13 +3623,13 @@ def task_actions(task: Dict[str, Any], who: str, now: float) -> List[Dict[str, A
     if status == "blocked":
         return [
             _action("retry", target, f"Move {title} from blocked back to ready so {who} picks it up again."),
-            _action("reassign", target, f"Give {title} to another agent. It keeps its history and goes to their queue."),
+            _action("reassign", target, f"Change the owner of {title}. It stays blocked until the blocker is resolved."),
         ]
-    if status == "running":
+    if status == "running" and not task.get("_claim_warning"):
         stale = task_stale_reason(task, now)
         return [
-            _action("reclaim", target, f"Stop {who}'s worker on {title}{' (' + stale + ')' if stale else ''} and put the task back to ready."),
-            _action("reassign", target, f"Stop the current worker and give {title} to another agent."),
+            _action("reclaim", target, f"Reclaim {who}'s worker on {title}{' (' + stale + ')' if stale else ''}. This can stop the worker. Hermes returns the task to Ready or Review."),
+            _action("reassign", target, f"Reclaim {title} and change its owner. This can interrupt the current worker."),
         ]
     if status == "ready" and not task.get("_assignee"):
         return [_action("assign", target, f"Give {title} to an agent so the dispatcher can run it.")]
@@ -3753,6 +3757,7 @@ def build_needs_you(
         kind = task.get("block_kind")
         failures = int(task.get("consecutive_failures") or 0)
         stale = task_stale_reason(task, now)
+        before = len(queue)
         if status == "blocked" and kind == "needs_input":
             queue.append(_queue_item(
                 f"answer:{task['id']}", "answer", "critical", agent,
@@ -3760,26 +3765,40 @@ def build_needs_you(
                 task.get("block_reason") or "The agent stopped on a question only you can answer. Open the task in Kanban to read it.",
                 task.get("blocked_at") or task.get("created_at"), actions, "/kanban",
             ))
+        elif task.get("_claim_warning"):
+            queue.append(_queue_item(
+                f"claim:{task['board']}:{task['id']}", "claim", "warning", agent,
+                f"Claim expired on {title}",
+                f"{task['_claim_warning']} Check the worker in Kanban before intervening.",
+                task["claim_expires_at"], [], "/kanban",
+            ))
         elif status == "running" and stale:
             queue.append(_queue_item(
                 f"stalled:{task['id']}", "stalled", "critical", agent,
                 f"Worker stalled on {title}",
-                f"The worker's {stale}. Reclaim the task or give it to another agent.",
+                f"The worker's {stale}. Check the worker in Kanban before intervening.",
                 task.get("last_heartbeat_at") or task.get("started_at"), actions, "/kanban",
             ))
         elif status == "blocked" and kind == "capability":
             queue.append(_queue_item(
                 f"blocked:{task['id']}", "blocked", "warning", agent,
                 f"{title} is missing a tool, skill or permission",
-                "Give the agent what it needs and retry, or reassign the task to an agent that has it.",
+                "Resolve the blocker before retrying. Changing the owner leaves the task blocked.",
                 task.get("blocked_at") or task.get("created_at"), actions, "/kanban",
             ))
         elif status == "blocked" and kind not in ("transient", "dependency"):
             queue.append(_queue_item(
                 f"blocked:{task['id']}", "blocked", "warning", agent,
                 f"{title} is blocked without a reason",
-                "Open the task to read why it stopped, then retry it or reassign it.",
+                "Check the blocker in Kanban. Changing the owner leaves the task blocked.",
                 task.get("blocked_at") or task.get("created_at"), actions, "/kanban",
+            ))
+        elif status == "triage" and task.get("block_recurrences", 0) > 1:
+            queue.append(_queue_item(
+                f"repeat_block:{task['board']}:{task['id']}", "repeat_block", "warning", agent,
+                f"Repeated blocker · {title}",
+                f"Blocked {task['block_recurrences']} times. Review the cause in Kanban before retrying.",
+                None, [], "/kanban",
             ))
         elif status in ("ready", "running") and failures >= FAILING_TASK_ATTEMPTS:
             queue.append(_queue_item(
@@ -3795,6 +3814,8 @@ def build_needs_you(
                 "The dispatcher only runs ready tasks that have an assignee.",
                 task.get("created_at"), actions, "/kanban",
             ))
+        if len(queue) > before:
+            queue[-1]["board"] = task["board"]
 
     for raw, jobs in group_cron_by_profile(cron).items():
         agent = agents.get(raw)
@@ -3975,7 +3996,7 @@ def run_glance(runs: List[Dict[str, Any]], days: List[str]) -> Dict[str, Any]:
 
 
 def agent_status(kinds: set[str], live: bool) -> str:
-    if kinds & {"answer", "blocked"}:
+    if kinds & {"answer", "blocked", "repeat_block", "claim"}:
         return "waiting"
     if "stalled" in kinds:
         return "stalled"
@@ -4036,7 +4057,7 @@ def build_agents(
             key=lambda t: parse_iso_ts(t.get("started_at")) or 0.0,
             reverse=True,
         )
-        working = [t for t in running if not task_stale_reason(t, now)]
+        working = [t for t in running if not task_stale_reason(t, now) and not t.get("_claim_warning")]
         own_live = [s for s in live_sessions if s.get("source") != "subagent"]
         waiting = next((t for t in tasks if t.get("_assignee") == raw and t.get("status") == "blocked" and t.get("block_kind") == "needs_input"), None)
         if running:
@@ -5123,6 +5144,8 @@ def pantheon_load(scan: Dict[str, Any]) -> Dict[str, Any]:
         counts = loads.get(task["_assignee"])
         if counts is not None and status in counts:
             counts[status] += 1
+            if task.get("_claim_warning"):
+                counts["uncertain"] = True
         if counts is None or status != "ready" or not task["_comparable"] or len(handoffs) >= 64:
             continue
         skills = list(dict.fromkeys(task["_skills"]))
@@ -5826,41 +5849,51 @@ def run_detail(ref: str) -> Dict[str, Any]:
     return {"found": False} if detail is None else {"found": True, **detail}
 
 
+def _task_snapshot(board: str, ref: str) -> Optional[Tuple[str, sqlite3.Row, Any]]:
+    boards = [b for b in discover_kanban_boards() if b["slug"] == board and b["_selectable"]]
+    if len(boards) != 1:
+        return None
+    slug = boards[0]["_slug"]
+    # An immutable snapshot can miss newer WAL entries. Require a live
+    # read-only transaction for the final lookup.
+    try:
+        uri = kanban_board_db(slug).resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=1.5)) as con:
+            con.row_factory = sqlite3.Row
+            con.execute("BEGIN")
+            ids = [r["id"] for r in con.execute("SELECT id FROM tasks")
+                   if (str(r["id"]) if EXPOSE_LOCAL_LABELS else safe_id(r["id"], "task")) == ref]
+            if len(ids) != 1:
+                return None
+            columns = table_columns(con, "tasks")
+            fields = ", ".join(c for c in TASK_FIELDS if c in columns)
+            row = con.execute(f"SELECT {fields} FROM tasks WHERE id = ?", (ids[0],)).fetchone()
+            if not row or row_value(row, "status") not in KANBAN_COLUMNS:
+                return None
+            event = None
+            if row["status"] == "blocked" and table_columns(con, "task_events"):
+                event = con.execute(
+                    "SELECT id FROM task_events WHERE task_id = ? AND kind = 'blocked' "
+                    "ORDER BY created_at DESC, id DESC LIMIT 1", (ids[0],)
+                ).fetchone()
+            return slug, row, event["id"] if event else None
+    except (sqlite3.Error, OSError) as exc:
+        log_read_warning("Task lookup unavailable", exc)
+        return None
+
+
 def resolve_ref(kind: str, ref: str, board: Optional[str], revision: Optional[str]) -> Optional[Dict[str, str]]:
     """Resolve only the exact target shown when the operator opened the control."""
     if not revision:
         return None
     if kind == "task" and board:
-        boards = [b for b in discover_kanban_boards() if b["slug"] == board and b["_selectable"]]
-        if len(boards) != 1:
-            return None
-        slug = boards[0]["_slug"]
-        # An immutable snapshot can miss newer WAL entries. Require a live
-        # read-only transaction for the final lookup.
-        try:
-            uri = kanban_board_db(slug).resolve().as_uri() + "?mode=ro"
-            with closing(sqlite3.connect(uri, uri=True, timeout=1.5)) as con:
-                con.row_factory = sqlite3.Row
-                con.execute("BEGIN")
-                ids = [r["id"] for r in con.execute("SELECT id FROM tasks")
-                       if (str(r["id"]) if EXPOSE_LOCAL_LABELS else safe_id(r["id"], "task")) == ref]
-                if len(ids) != 1:
-                    return None
-                columns = table_columns(con, "tasks")
-                fields = ", ".join(c for c in TASK_FIELDS if c in columns)
-                row = con.execute(f"SELECT {fields} FROM tasks WHERE id = ?", (ids[0],)).fetchone()
-                if not row or row_value(row, "status") not in OPEN_KANBAN_STATUSES:
-                    return None
-                event = None
-                if row["status"] == "blocked" and table_columns(con, "task_events"):
-                    event = con.execute(
-                        "SELECT id FROM task_events WHERE task_id = ? AND kind = 'blocked' "
-                        "ORDER BY created_at DESC, id DESC LIMIT 1", (ids[0],)
-                    ).fetchone()
-                if task_revision(slug, row, event["id"] if event else None) == revision:
-                    return {"task_id": str(row["id"]), "board": slug}
-        except (sqlite3.Error, OSError) as exc:
-            log_read_warning("Task confirmation unavailable", exc)
+        snapshot = _task_snapshot(board, ref)
+        if snapshot:
+            slug, row, event = snapshot
+            if _claim_warning(_worker_state(row), time.time()):
+                return None
+            if row["status"] in OPEN_KANBAN_STATUSES and task_revision(slug, row, event) == revision:
+                return {"task_id": str(row["id"]), "board": slug}
     if kind == "profile":
         matches = [p for p in collect_profiles() if p["id"] == ref]
         if len(matches) == 1 and profile_pin(matches[0]["name"]) == revision:
@@ -5885,17 +5918,47 @@ def resolve(kind: str, ref: str, board: Optional[str] = None, revision: Optional
     return {"allowed": True, "found": found is not None, **(found or {})}
 
 
+def _action_outcome(action: str, board: str, ref: str, destination: Optional[str]) -> Tuple[str, bool]:
+    refresh_expose_local_labels()
+    snapshot = _task_snapshot(board, ref)
+    if not snapshot:
+        return "Request accepted · status unverified", True
+    _, row, _ = snapshot
+    status = row["status"]
+    result = {"answer": "Answer posted", "retry": "Retry accepted", "reclaim": "Claim released",
+              "assign": "Assigned", "reassign": "Reassigned"}[action]
+    check_board = status == "blocked" or (action == "reclaim" and status not in ("ready", "review"))
+    if action == "reclaim" and status == "running":
+        result = "Reclaim accepted"
+    if action in ("assign", "reassign"):
+        if not destination:
+            result = "Owner unverified"
+            check_board = True
+        elif profile_pin(str(row_value(row, "assignee") or "")) != destination:
+            result = "Different owner"
+            check_board = True
+    phase = "Still blocked" if status == "blocked" and action in ("answer", "retry", "reassign") else status.title()
+    return f"{result} · {phase}", check_board
+
+
 @router.post("/actions")
-def log_action(action: str, kind: str, ref: str, label: str, ok: bool, agent: Optional[str] = None, detail: Optional[str] = None) -> Dict[str, Any]:
-    """Record a control the operator confirmed and what Hermes answered."""
+def log_action(action: str, kind: str, ref: str, label: str, ok: bool,
+               agent: Optional[str] = None, detail: Optional[str] = None,
+               board: Optional[str] = None, destination: Optional[str] = None) -> Dict[str, Any]:
+    """Report the observed state independently of the history write."""
     if kind != "task" or action not in ("answer", "retry", "reclaim", "reassign", "assign"):
         return {"recorded": False, "reason": "not an Olympus control"}
-    con = history_db()
+    result: Dict[str, Any] = {"recorded": False}
+    if ok and board:
+        detail, result["check_board"] = _action_outcome(action, board, ref, destination)
+        result["outcome"] = detail
     try:
-        record_action(con, {
-            "agent": agent, "action": action, "target_kind": kind, "target_ref": ref,
-            "label": redact_text(label, 120), "ok": ok, "detail": redact_text(detail, 200) if detail else None,
-        })
-    finally:
-        con.close()
-    return {"recorded": True}
+        with closing(history_db()) as con:
+            record_action(con, {
+                "agent": agent, "action": action, "target_kind": kind, "target_ref": ref,
+                "label": redact_text(label, 120), "ok": ok, "detail": redact_text(detail, 200) if detail else None,
+            })
+        result["recorded"] = True
+    except (sqlite3.Error, OSError) as exc:
+        log_read_warning("Action log unavailable", exc)
+    return result

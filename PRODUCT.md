@@ -62,8 +62,8 @@ Hermes avatars and original mythological artwork after reviewing the early icons
 | --- | --- | --- |
 | 0 · Validate the need | Isolated installations and native Windows Desktop checks | Compare with Hermes Inbox and Webapp. No independent operator has validated usefulness on their own fleet. |
 | 1 · Diagnose scheduled work | Execution and delivery failures, a recovery notice, light and dark layouts, reduced motion and a narrower phone queue | Older or incomplete ledgers can omit attempts. A successful rerun cannot prove the original message arrived. |
-| 2 · Act safely | Recheck the task and profile at confirmation. Show partial answers. Keep jobs read-only. | Test audit failures. Hermes can still accept a concurrent edit between the last check and the write. Cron changes need an atomic host check. |
-| 3 · Understand workers | Recent activity, stall warnings and shared limits in Pantheon | A free slot cannot establish worker health. Reconcile finished tasks with sessions that remain open. |
+| 2 · Act safely | Recheck the task and profile at confirmation. Show partial answers, observed task phases and failed log writes. Keep jobs read-only. | Link a later run to the intervention only with supporting evidence. Hermes can still accept a concurrent edit between the last check and the write. Cron changes need an atomic host check. |
+| 3 · Understand workers | Claim expiry checks, repeated blockers, shared limits and Desktop board navigation | A free slot cannot establish worker health. Reconcile finished tasks with sessions that remain open. |
 | 4 · Route decisions | Read-only comparison of party members, slots and required skill folders | Run the [operator trial](PANTHEON.md#operator-trial-before-release). Verify permissions, dispatch and outcomes before live handoffs. |
 
 Prioritize independent validation before adding controls. Compare time to

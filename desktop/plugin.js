@@ -155,17 +155,50 @@ function FixButton({ ctx, item, tracked, onFixes }) {
   })
 }
 
+function KanbanButton({ ctx }) {
+  if (typeof host.navigate !== 'function') return jsx('span', { style: text.secondary, children: 'Open Kanban from the sidebar.' })
+  function openBoard() {
+    const connection = host.state.connectionId.get()
+    host.navigate('/kanban')
+    // Desktop redirects unregistered routes to Chat. The SDK exposes no plugin enablement query.
+    ctx.setTimeout(() => {
+      if (window.location.hash !== '#/' || connection !== host.state.connectionId.get()) return
+      host.notify({
+        kind: 'warning', message: 'Kanban did not open. Check that the Desktop plugin is enabled.',
+        action: { label: 'Check plugin', onClick: () => host.navigate('/capabilities?tab=plugins&plugin=kanban') }
+      })
+    }, 350)
+  }
+  return jsx(Button, { variant: 'outline', size: 'sm', onClick: openBoard, children: 'Open Kanban' })
+}
+
+function elapsed(since) {
+  const minutes = Math.floor((Date.now() - Date.parse(since)) / 60000)
+  if (!(minutes >= 0)) return null
+  if (minutes < 60) return minutes ? minutes + 'm' : '<1m'
+  return minutes < 1440 ? Math.floor(minutes / 60) + 'h' : Math.floor(minutes / 1440) + 'd'
+}
+
+function currentWork(agent) {
+  const age = elapsed(agent.current?.since)
+  return agent.current?.label ? agent.current.label + (age ? ' · ' + age : '') : agent.status_reason || agent.role
+}
+
 function Finding({ ctx, item, tracked, onFixes }) {
+  const className = Date.now() - item.arrived < 500 ? 'olympus-new' : ''
+  const age = elapsed(item.since)
+  const context = [item.board && 'Board · ' + item.board, age && age + ' ago'].filter(Boolean).join(' · ')
   const action = VIEW_ACTIONS[item.link || item.recommended_view]
   const sessions = (item.targets || []).filter(target => target.kind === 'session' && target.ref)
   if (item.failure_label && item.link === '/cron') {
     return jsxs('article', {
+      className,
       style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 16, padding: '14px 0 24px', borderBottom: row.borderTop },
       children: [
         jsxs('div', {
           style: { flex: '1 1 23rem', minWidth: 0, display: 'grid', gap: 4 },
           children: [
-            jsx('span', { style: { color: 'var(--portal-status-error-ink, var(--ui-text-primary))', fontWeight: 600 }, children: item.failure_label }),
+            jsx('span', { style: { color: 'var(--portal-status-error-ink, var(--ui-text-primary))', fontWeight: 600 }, children: [item.failure_label, context].filter(Boolean).join(' · ') }),
             jsx('h3', { style: { ...text.primary, fontSize: '1.1875rem', fontWeight: 600, margin: 0 }, children: [item.agent?.label, item.job_label].filter(Boolean).join(' · ') }),
             jsx('p', { style: { ...text.secondary, margin: 0 }, children: item.detail })
           ]
@@ -179,6 +212,7 @@ function Finding({ ctx, item, tracked, onFixes }) {
     })
   }
   return jsxs('article', {
+    className,
     style: { ...row, display: 'grid', gap: 6 },
     children: [
       jsxs('div', {
@@ -189,10 +223,12 @@ function Finding({ ctx, item, tracked, onFixes }) {
         ]
       }),
       jsx('div', { style: { ...text.secondary }, children: item.detail }),
+      context ? jsx('div', { style: { ...text.secondary, fontSize: 13 }, children: context }) : null,
       item.evidence ? jsx('div', { style: { ...text.tertiary, fontSize: 12 }, children: item.evidence }) : null,
       jsxs('div', {
         style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 },
         children: [
+          (item.link || item.recommended_view) === '/kanban' ? jsx(KanbanButton, { ctx }) : null,
           ...sessions.map(target => jsx(SessionButton, { ctx, target }, target.ref)),
           action ? jsx(Button, { variant: item.link ? 'outline' : 'textStrong', size: 'sm', onClick: () => ctx.runAction(action[0]), children: action[1] }, 'view') : null,
           onFixes ? jsx(FixButton, { ctx, item, tracked, onFixes }, 'fix') : null
@@ -330,7 +366,7 @@ function AgentList({ agents, pins, setPins }) {
         jsx(Emblem, { id: agent.id, slot: agent.emblem }),
         jsxs('div', { children: [
           jsx('strong', { children: agent.label }),
-          jsx('div', { style: text.secondary, children: agent.current?.label || agent.status_reason || agent.role })
+          jsx('div', { style: text.secondary, children: currentWork(agent) })
         ] }),
         jsx('span', { className: agent.status === 'working' ? 'olympus-working' : undefined,
           style: { fontWeight: 600, color: ['failed', 'stalled'].includes(agent.status)
@@ -387,7 +423,7 @@ function Handoff({ tasks, selected, choose, candidates, scope, board, constraint
     return { a, used, limit, full: limit > 0 && used >= limit, gaps: missing(a) }
   }).sort((a, b) => a.gaps.length - b.gaps.length || a.full - b.full || a.used - b.used)
   const fit = rows.find(({ a, gaps, limit, used }) =>
-    !gaps.length && limit && used < limit && ['working', 'idle'].includes(a.status))
+    !board.loads[a.id]?.uncertain && !gaps.length && limit && used < limit && ['working', 'idle'].includes(a.status))
   const named = !!task.skills[0]
   const label = (t, i) => t.title || 'Ready task ' + (i + 1)
   return jsxs('div', { className: 'oly-comparison', children: [
@@ -406,7 +442,7 @@ function Handoff({ tasks, selected, choose, candidates, scope, board, constraint
         jsx(Emblem, { id: a.id, slot: a.emblem, size: 36 }),
         jsxs('div', { children: [
           jsx('strong', { children: a.label }),
-          jsx('p', { children: full ? 'At profile limit' : used == null ? 'Load unknown' :
+          jsx('p', { children: board.loads[a.id]?.uncertain ? 'Check expired claim' : full ? 'At profile limit' : used == null ? 'Load unknown' :
             limit ? used + ' / ' + limit + ' slots used' : used + ' running · limit unknown' })
         ] }),
         jsxs('div', { children: [
@@ -517,7 +553,7 @@ function Pantheon({ ctx, agents, board, party, setParty, stale }) {
             jsx('h3', { style: display, children: agent.label }),
             agent.role ? jsx('p', { children: agent.role }) : null,
             jsx('strong', { children: agent.status_label }),
-            !preview && agent.current?.label ? jsx('p', { className: 'oly-now', children: agent.current.label }) : null
+            !preview && agent.current?.label ? jsx('p', { className: 'oly-now', children: currentWork(agent) }) : null
           ] })
         ] }, agent.pin_key),
         preview && !selected ? null : preview ? jsxs(React.Fragment, { children: [
@@ -527,9 +563,10 @@ function Pantheon({ ctx, agents, board, party, setParty, stale }) {
             scope: peers.length ? 'Compare party members' : 'Compare reserves',
             constraint: fullHost || fullBoard ? guidance : room == null ? 'Shared limits unconfirmed.' : null
           }),
-          jsx('div', { className: 'oly-party-action', children:
-            jsx(Button, { variant: 'outline', onClick: () => review(null), children: 'Back to agent' })
-          })
+          jsxs('div', { className: 'oly-party-action', children: [
+            jsx(Button, { variant: 'outline', onClick: () => review(null), children: 'Back to agent' }),
+            jsx(KanbanButton, { ctx })
+          ] })
         ] }) : jsxs(React.Fragment, { children: [
           jsx(PartyMeter, { label: 'Runs · 7 days', value: runs?.succeeded, total: runs?.finished, unit: 'succeeded', color: 'var(--oly-jade)' }),
           jsx(PartyMeter, { label: 'Profile slots', value: usage?.running, total: board?.profile_limit, unit: 'used', color: 'var(--oly-azure)' }),
@@ -582,11 +619,13 @@ function OlympusPage({ ctx, connectionId }) {
   const [showAdvice, setShowAdvice] = useState(false)
   const inFlight = useRef(false)
   const previous = useRef([])
+  const incidentKeys = useRef(null)
 
   const load = () => {
     if (inFlight.current) return
     inFlight.current = true
     setLoading(true)
+    const started = Date.now()
     ctx.rest('/overview')
       .then(next => {
         const watching = (next.needs_you || []).filter(item => item.kind === 'cron_failed')
@@ -600,7 +639,11 @@ function OlympusPage({ ctx, connectionId }) {
           if (newer || run.at === item.pending_run_at) recovered.push({ key: item.key, label: run.label })
         }
         previous.current = watching
-        setData({ ...next, recovered })
+        const prior = incidentKeys.current
+        const items = next.needs_you || []
+        incidentKeys.current = new Set(items.map(item => item.key))
+        setData({ ...next, recovered, reveal: !prior && Date.now() - started >= 180,
+          needs_you: next.needs_you?.map(item => prior && !prior.has(item.key) ? { ...item, arrived: Date.now() } : item) })
         setError(null)
       })
       .catch(err => setError(String((err && err.message) || err)))
@@ -638,9 +681,17 @@ function OlympusPage({ ctx, connectionId }) {
           jsx('p', { children: 'Olympus could not reach its backend. Enable it with `hermes plugins enable olympus` and restart the gateway.' }),
           jsx(Button, { variant: 'outline', disabled: loading, onClick: load, children: 'Retry' })
         ] })
-        : jsxs('div', { children: [
-          jsx('style', { children: '@media (prefers-reduced-motion: reduce) { .olympus-reading { display: none } }' }),
-          'GlyphSpinner' in sdk ? jsx(sdk.GlyphSpinner, { className: 'olympus-reading' }) : null,
+        : jsxs('div', { role: 'status', style: { display: 'flex', alignItems: 'center', gap: 10 }, children: [
+          jsx('style', { children: `
+            .olympus-reading { display: none }
+            @media (prefers-reduced-motion: no-preference) {
+              .olympus-reading { display: grid; animation: olympus-loading 120ms 180ms backwards }
+              @keyframes olympus-loading { from { opacity: 0 } }
+            }
+          ` }),
+          'Loader' in sdk ? jsx('span', { className: 'olympus-reading', 'aria-hidden': true, children:
+            jsx(sdk.Loader, { type: 'rose-curve', pathSteps: 220, strokeScale: 0.72, className: 'size-10 text-primary/70' })
+          }) : null,
           ' Reading local Hermes state…'
         ] })
     })
@@ -751,7 +802,6 @@ function OlympusPage({ ctx, connectionId }) {
         .oly-party-action button { min-height: 40px; }
         @media (prefers-reduced-motion: no-preference) {
           .oly-identity { animation: olympus-detail-in var(--portal-motion-base,180ms) var(--portal-ease,ease-out); }
-          .oly-member { transition: background-color var(--portal-motion-base,180ms) ease-out; }
         }
         @container (max-width: 780px) {
           .oly-party-body { grid-template-columns: minmax(0,1fr); gap: 22px; }
@@ -870,7 +920,12 @@ function OlympusPage({ ctx, connectionId }) {
         .olympus-advice-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 4px }
         .olympus-advice-toggle:hover small { color: var(--ui-text-primary) }
         @media (prefers-reduced-motion: no-preference) {
-          .olympus-recovery { animation: olympus-confirm var(--portal-motion-base, 180ms) var(--portal-ease, cubic-bezier(.2,.8,.2,1)) }
+          .olympus-ink {
+            background: linear-gradient(108deg, var(--ui-text-primary) 40%, transparent 60%) 0 0 / 300% 100%;
+            animation: olympus-ink 540ms ease-out;
+          }
+          @keyframes olympus-ink { from { background-position: 100% 0; } }
+          .olympus-new, .olympus-recovery { animation: olympus-confirm var(--portal-motion-base, 180ms) var(--portal-ease, cubic-bezier(.2,.8,.2,1)) }
           @keyframes olympus-confirm { from { opacity: .5 } }
         }
       ` }),
@@ -887,7 +942,7 @@ function OlympusPage({ ctx, connectionId }) {
               ] })
             ]
           }),
-          art ? jsx('div', { className: 'olympus-summit', 'aria-hidden': true, style: { '--summit': art } }) : null,
+          art ? jsx('div', { className: data.reveal ? 'olympus-summit olympus-ink' : 'olympus-summit', 'aria-hidden': true, style: { '--summit': art } }) : null,
           jsx(Button, { variant: 'outline', size: 'sm', disabled: loading, onClick: load, children: loading ? 'Refreshing…' : error ? 'Retry' : 'Refresh' })
         ]
       }),

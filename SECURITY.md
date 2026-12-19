@@ -22,7 +22,12 @@ the public internet.
   latest block event at confirmation. A stale tab without a revision must
   refresh. Reassignment checks the profile identity behind the selection.
   Answer posts a comment and checks the task again before requesting Ready.
-  Olympus records the outcome. Hermes 1.0.6 and 1.0.7 handle the final write
+  After acceptance, Olympus looks up the same board and card read-only.
+  Assignment checks the selected profile pin. The local history records an
+  operator request and the observed phase when available. A failed log write
+  raises a separate warning. Neither the browser report nor the read-back
+  proves a worker stopped or another run began.
+  Hermes 1.0.6 and 1.0.7 handle the final write
   separately. Another operator can still change the task between the check
   and the write. For shared boards that require atomic updates, leave
   Olympus controls off until Hermes accepts a conditional write.

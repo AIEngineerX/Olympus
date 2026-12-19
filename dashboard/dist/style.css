@@ -204,6 +204,19 @@
   transition: opacity 180ms cubic-bezier(.2,.8,.2,1);
 }
 
+.olympus-log-warning, .olympus-check-board {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--olympus-fg);
+}
+
+.olympus-log-warning {
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
 .olympus-notice-shown {
   max-height: none;
   margin: -6px 0 12px;
@@ -3078,6 +3091,13 @@ button.olympus-token-day {
 
 /* One activity mark per agent. Waiting and child rows stay still. */
 @media (prefers-reduced-motion: no-preference) {
+  .olympus-ink {
+    background: linear-gradient(108deg, var(--olympus-fg) 40%, transparent 60%) 0 0 / 300% 100%;
+    animation: olympus-ink 540ms ease-out;
+  }
+  @keyframes olympus-ink { from { background-position: 100% 0; } }
+
+  .olympus-new,
   .olympus-recovery {
     animation: olympus-confirm 180ms cubic-bezier(.2,.8,.2,1);
   }
