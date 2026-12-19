@@ -32,6 +32,7 @@ def exercise(base):
         os.environ.pop(key, None)
     sys.path.insert(0, str(host))
     from hermes_cli import kanban_db as kb, kanban_db_connect
+    from hermes_cli.profiles import parked_marker_path
 
     plugin = home / "plugins" / "olympus"
     for name in ("dashboard", "desktop", "alerts"):
@@ -47,6 +48,9 @@ def exercise(base):
         (profile / "config.yaml").write_text("model: {}\n")
         if slug != "apollo":
             (profile / "profile.yaml").write_text("display_name: " + "Observatory" * 5)
+    # The dashboard starts a gateway that can pick up named profiles mid-test.
+    # Use the same marker as Hermes gateway stop for the offline command check.
+    parked_marker_path(home / "profiles" / "scout").touch()
     assert kb.kanban_db_path().resolve() == (home / "kanban.db").resolve()
     con = kanban_db_connect.connect()
     card = kb.create_task(con, title="Inspect the delivery", assignee="default")
