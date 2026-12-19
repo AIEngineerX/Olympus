@@ -332,22 +332,23 @@
     return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   }
 
+  class ControlError extends Error {}
+  class AnswerPosted extends ControlError {}
+
   async function resolveTarget(kind, ref, revision, board) {
     const query = new URLSearchParams({ kind, ref, revision: revision || "" });
     if (board) query.set("board", board);
     const found = await SDK.fetchJSON(API + "/resolve?" + query);
-    if (!found.allowed) throw new Error(found.reason || "Controls are off.");
-    if (!found.found) throw new Error("This item changed or is no longer available. Refresh and check its status before trying again.");
+    if (!found.allowed) throw new ControlError("Controls are off. Check your Olympus settings.");
+    if (!found.found) throw new ControlError("This item changed or is no longer available. Refresh and check its status before trying again.");
     return found;
   }
-
-  class AnswerPosted extends Error {}
 
   async function performAction(action, input) {
     const target = action.target;
     if (action.id === "fix") {
       const result = await SDK.fetchJSON(API + "/fixes?key=" + encodeURIComponent(target.ref), { method: "POST" });
-      if (!result.tracked) throw new Error("This finding already cleared.");
+      if (!result.tracked) throw new ControlError("This finding already cleared.");
       return result;
     }
     if (target.kind !== "task") throw new Error("This control is no longer available. Refresh Olympus.");
@@ -401,7 +402,7 @@
     const box = useRef(null);
     const trigger = useRef(null);
     const needsAgent = action.id === "reassign" || action.id === "assign";
-    const choices = asList(agents).filter((agent) => agent.id !== agentId);
+    const choices = asList(agents).filter((agent) => agent.id !== agentId && agent.can_assign !== false);
     const selected = choice && choices.find((a) => a.id === choice.id && a.pin_key === choice.pin_key);
 
     useEffect(() => {
@@ -451,11 +452,17 @@
       try {
         await performAction(action, { text: text.trim(), agent: selected });
       } catch (error) {
-        const reason = toErrorMessage(error);
+        // Hermes errors can contain a raw task ID. Only persist Olympus wording.
+        const notice = error instanceof ControlError ? error.message : action.id === "fix"
+          ? "Could not track this fix. Refresh to check its status."
+          : "Could not confirm the action. Check Kanban before trying again.";
+        const reason = action.target.kind === "task" && !action.target.ref.startsWith("task:")
+          ? toErrorMessage(error) : notice;
         const log = await logAction(action, name, owner, false, reason, ownerPin);
         setPhase(error instanceof AnswerPosted ? "posted" : "failed");
         setMessage(log?.recorded ? reason : reason + " " + LOG_WARNING);
-        onDone(null, !log?.recorded);
+        // Refresh can remove this button along with its local explanation.
+        onDone(notice, !log?.recorded, action.id !== "fix", true);
         return;
       }
       const log = await logAction(action, name, owner, true, null, ownerPin, selected?.pin_key);
@@ -2958,12 +2965,12 @@
       else load();
     }
 
-    function onActionDone(message, missedLog, checkBoard) {
+    function onActionDone(message, missedLog, checkBoard, failed = false) {
       if (missedLog) setLogWarning(true);
       if (message) {
-        setNotice({ message, checkBoard });
+        setNotice({ message, checkBoard, failed });
         window.clearTimeout(noticeTimer.current);
-        noticeTimer.current = window.setTimeout(() => setNotice(null), NOTICE_MS);
+        if (!failed) noticeTimer.current = window.setTimeout(() => setNotice(null), NOTICE_MS);
       }
       refresh();
     }
@@ -3061,8 +3068,9 @@
       loading,
       refresh,
       feedback: el(React.Fragment, null,
-        el("p", { className: cx("olympus-notice", notice && "olympus-notice-shown", notice?.checkBoard && "olympus-check-board"), role: "status" },
-          notice?.message || "", notice?.checkBoard ? el("a", { className: "olympus-link", href: routeLink("/kanban") }, "Open Kanban") : null),
+        el("p", { className: cx("olympus-notice", notice && "olympus-notice-shown", (notice?.checkBoard || notice?.failed) && "olympus-check-board"), role: notice?.failed ? "alert" : "status" },
+          notice?.message || "", notice?.checkBoard ? el("a", { className: "olympus-link", href: routeLink("/kanban") }, "Open Kanban") : null,
+          notice?.failed ? el("button", { type: "button", className: "olympus-button", onClick: () => setNotice(null) }, "Dismiss") : null),
         logWarning ? el("div", { className: "olympus-log-warning", role: "alert" },
           LOG_WARNING,
           el("button", { type: "button", className: "olympus-button", onClick: () => setLogWarning(false) }, "Dismiss")) : null)

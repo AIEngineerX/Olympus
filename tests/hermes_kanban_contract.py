@@ -28,10 +28,12 @@ class HermesKanbanContract(unittest.TestCase):
             with closing(kanban_db_connect.connect()) as con:
                 review = kanban_db.create_task(con, title="Private review", assignee="writer")
                 self.assertTrue(kanban_db.request_review(con, review, reviewer="default", summary="Review"))
-                self.assertTrue(kanban_db.claim_review_task(con, review, ttl_seconds=3))
+                # Leave time for a cold dashboard scan on a busy runner.
+                claim = kanban_db.claim_review_task(con, review, ttl_seconds=10)
+                self.assertIsNotNone(claim)
                 card, = olympus.scan_hermes()["kanban"]["_tasks"]
                 self.assertTrue(olympus.resolve("task", card["id"], card["board"], card["_revision"])["found"])
-                time.sleep(3.1)
+                time.sleep(max(0, claim.claim_expires - time.time()) + 0.1)
                 self.assertFalse(olympus.resolve("task", card["id"], card["board"], card["_revision"])["found"])
                 self.assertTrue(kanban_db_dispatch.heartbeat_worker(con, review))
                 self.assertEqual(kanban.list_diagnostics(board="default", severity=None)["count"], 0)
@@ -55,6 +57,23 @@ class HermesKanbanContract(unittest.TestCase):
                 self.assertFalse(result["check_board"])
                 self.assertEqual(result["outcome"], "Claim released · Review")
                 self.assertNotIn("Private review", json.dumps(result))
+
+                # Log an actual successful Retry with profile labels hidden.
+                task = kanban_db.create_task(con, title="Private task", assignee="default")
+                self.assertTrue(kanban_db.block_task(con, task, kind="capability", reason="Check tools"))
+                item, = [i for i in olympus.overview()["needs_you"] if i["kind"] == "blocked"]
+                target = next(a["target"] for a in item["actions"] if a["id"] == "retry")
+                kanban.update_task(task, kanban.UpdateTaskBody(status="ready"), board="default")
+                outcome = olympus.log_action("retry", "task", target["ref"], "Private task", True,
+                                             agent="profile:default", board=target["board"])
+                self.assertEqual(outcome["outcome"], "Retry accepted · Ready")
+                olympus.log_action("retry", "task", target["ref"], "Private task", True,
+                                   agent="profile:default", detail="Private reply")
+                events = [e for e in olympus.agent("profile:default")["timeline"] if e["kind"] == "action"]
+                self.assertIn(outcome["outcome"], [e["detail"] for e in events])
+                self.assertNotIn("Private", json.dumps(events))
+                self.assertFalse(any("error" in (e["detail"] or "") for e in events))
+                self.assertTrue(kanban_db.complete_task(con, task, result="Done", fire_lifecycle_hook=False))
 
                 for completed in (True, False):
                     with self.subTest(completed=completed):

@@ -89,14 +89,31 @@ async function check(browser) {
     verify(await fits(page.locator(".olympus-floor")), "Long duplicate labels fit Floor at " + width);
   }
 
+  await page.setViewportSize({ width: 1440, height: 960 });
   await open();
-  await row("default").click();
-  await panel.getByRole("button", { name: "Retry", exact: true }).first().click();
+  const queue = page.locator(".olympus-banner");
+  const notice = page.locator(".olympus-notice");
+  const answer = queue.getByRole("button", { name: "Answer", exact: true });
+  const question = queue.locator(".olympus-queue-item").filter({ hasText: "Choose a format" });
+  await question.waitFor();
+  await answer.click();
+  await page.getByRole("textbox", { name: "Your answer" }).fill("CSV");
+  await button("Confirm").click();
+  await question.waitFor({ state: "detached" });
+  verify((await notice.innerText()).includes("Your answer was posted"), "Posted answer survives queue removal");
+  assert.deepEqual(writes, ["POST"]);
+  writes.length = 0;
+  const retry = queue.getByRole("button", { name: "Retry", exact: true });
+  const delivery = queue.locator(".olympus-queue-item").filter({ hasText: "Inspect the delivery" });
+  await delivery.waitFor();
+  await retry.click();
   execFileSync(HERMES_PYTHON, ["-c",
     "import sys; from hermes_cli import kanban_db as kb, kanban_db_connect as dbc; " +
     "con=dbc.connect(); assert kb.complete_task(con,sys.argv[1],result='Done',fire_lifecycle_hook=False); con.close()", CARD]);
   await button("Confirm").click();
-  await panel.locator(".olympus-log-warning").waitFor();
+  await page.locator(".olympus-log-warning").waitFor();
+  await delivery.waitFor({ state: "detached" });
+  verify((await notice.innerText()).includes("This item changed"), "Stale rejection survives queue removal");
   const overview = response => response.url().includes("/olympus/overview?") && response.ok();
   const resumed = await page.waitForResponse(overview, { timeout: 15000 }).catch(error => {
     if (error.name !== "TimeoutError") throw error;
@@ -109,6 +126,32 @@ async function check(browser) {
 
   const config = path.join(HERMES_HOME, "config.yaml");
   fs.writeFileSync(config, fs.readFileSync(config, "utf8").replace("expose_local_labels: true", "expose_local_labels: false"));
+  // Hermes can reject a task after the last check. Forward the real request
+  // only after removing the task, so the SDK receives its actual 404.
+  const removed = execFileSync(HERMES_PYTHON, ["-c",
+    "from hermes_cli import kanban_db as kb, kanban_db_connect as dbc; " +
+    "con=dbc.connect(); task=kb.create_task(con,title='Private draft',assignee='default'); " +
+    "assert kb.block_task(con,task,kind='needs_input',reason='Choose format'); con.close(); print(task)"],
+    { encoding: "utf8" }).trim();
+  await open();
+  await answer.click();
+  await page.getByRole("textbox", { name: "Your answer" }).fill("PDF");
+  const comment = /\/api\/plugins\/kanban\/tasks\/[^/]+\/comments\?/;
+  await page.route(comment, route => {
+    execFileSync(HERMES_PYTHON, ["-c",
+      "import sys; from hermes_cli import kanban_db as kb, kanban_db_connect as dbc; " +
+      "con=dbc.connect(); assert kb.delete_task(con,sys.argv[1]); con.close()", removed]);
+    return route.continue();
+  }, { times: 1 });
+  const rejected = page.waitForResponse(response => comment.test(response.url()));
+  const logged = page.waitForRequest(request => request.url().includes("/olympus/actions?"));
+  await button("Confirm").click();
+  assert.equal((await rejected).status(), 404);
+  await notice.waitFor();
+  assert.deepEqual(writes, ["POST"]);
+  const detail = new URL((await logged).url()).searchParams.get("detail");
+  verify((await notice.innerText()).includes("Could not confirm the action") && !detail.includes(removed),
+    "Private notices and log details hide raw task IDs");
   await open();
   await row("profile_1").click();
   await panel.waitFor();

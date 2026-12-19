@@ -78,7 +78,7 @@ An expired claim with recent activity or still inside the one-hour grace period 
 
 The dashboard can answer, retry, reclaim, reassign or assign Kanban work through Hermes. Each action asks for confirmation. Olympus reads the card again and shows the observed phase. A reclaimed review can return to **Review**. Changing the owner of a blocked card leaves it **Blocked**.
 
-If the state is unverified or the action log could not be confirmed, check the board before repeating an action. Answer posts a comment, rechecks the task and then requests Ready. If the comment was posted but the move could not be confirmed, close the dialog and check Kanban before posting again.
+If the state is unverified or the action log could not be confirmed, check the board before repeating an action. Answer posts a comment, rechecks the task and then requests Ready. If the comment was posted but the move could not be confirmed, check Kanban before posting again. Profiles without a verifiable identity, including symbolic links, remain visible but cannot be used for Kanban changes in Olympus. Rejected actions and partial answers stay visible after a queue refresh until you dismiss the notice or another action replaces it.
 
 Refresh Olympus after an upgrade. If a task or agent changes before confirmation, review it again. Hermes handles the final write separately. Keep controls off on shared boards where simultaneous edits could repeat work.
 

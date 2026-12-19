@@ -261,6 +261,40 @@ class AgentsTest(AgentsHome):
         self.assertEqual(sorted(a["label"] for a in rows if a["label"].startswith("Scout")),
                          ["Scout (coder)", "Scout (writer)"])
 
+    def test_display_name_can_match_another_agents_disambiguated_label(self):
+        self.configure(expose_local_labels=True)
+        for name, label in (("coder", "Scout"), ("writer", "Scout"), ("ops", "Scout (coder)")):
+            (self.home / "profiles" / name / "profile.yaml").write_text("display_name: " + label)
+        labels = [a["label"].casefold() for a in plugin_api.overview()["agents"]["agents"]]
+        self.assertEqual(len(labels), len(set(labels)))
+
+    if os.name == "posix":
+        def test_linked_profile_is_monitored_but_cannot_authorize_kanban_changes(self):
+            self.configure(expose_local_labels=True)
+            home = self.home / "profiles" / "coder"
+            original = home.rename(self.home / "original")
+            home.symlink_to(original, target_is_directory=True)
+            data = plugin_api.overview()
+            linked = next(a for a in data["agents"]["agents"] if a["id"] == "profile:coder")
+            self.assertFalse(linked["can_assign"])
+            self.assertFalse(next(q for q in data["needs_you"] if q["kind"] == "answer")["actions"])
+            self.assertFalse(plugin_api.resolve("profile", linked["id"], revision=linked["pin_key"])["found"])
+
+    def test_same_name_replacement_invalidates_an_open_answer(self):
+        def answer():
+            item = next(q for q in plugin_api.overview()["needs_you"] if q["kind"] == "answer")
+            target = item["actions"][0]["target"]
+            return ("task", target["ref"], target["board"], target["revision"])
+
+        original = answer()
+        self.assertTrue(plugin_api.resolve(*original)["found"])
+        home = self.home / "profiles" / "coder"
+        home.rename(self.home / "old-coder")
+        home.mkdir()
+        (home / "config.yaml").write_bytes(MODEL_CONFIG)
+        self.assertFalse(plugin_api.resolve(*original)["found"])
+        self.assertTrue(plugin_api.resolve(*answer())["found"])
+
     def test_recreated_profile_does_not_inherit_choice_or_accept_stale_save(self):
         self.configure(expose_local_labels=True)
         with tempfile.TemporaryDirectory(dir=self.home / "profiles", prefix="scout") as folder:

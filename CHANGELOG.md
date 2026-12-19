@@ -24,6 +24,10 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Reject confirmations if a different profile takes the same name. Keep
+  reassignment labels distinct even when a display name includes a profile suffix.
+- Keep rejected actions and partially posted answers visible after the queue
+  refreshes. Show verified outcomes in private history without exposing free text.
 - Keep inspector controls with the selected agent when switching between
   Performance and Agents. Discard numbered profile links on reload and
   continue polling after a rejected action and failed log write.

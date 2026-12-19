@@ -51,6 +51,12 @@ def exercise(base):
     con = kanban_db_connect.connect()
     card = kb.create_task(con, title="Inspect the delivery", assignee="default")
     assert kb.block_task(con, card, kind="capability", reason="Missing tool")
+    question = kb.create_task(con, title="Choose a format", assignee="default")
+    assert kb.block_task(con, question, kind="needs_input", reason="Which format?")
+    # Simulate a concurrent completion immediately after Hermes saves the comment.
+    con.execute("CREATE TRIGGER finish_on_comment AFTER INSERT ON task_comments BEGIN "
+                "UPDATE tasks SET status='done' WHERE id=NEW.task_id; END")
+    con.commit()
     con.close()
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -77,10 +83,17 @@ def exercise(base):
         else:
             raise TimeoutError("Hermes dashboard startup")
         db = sqlite3.connect(home / "plugin-data" / "olympus" / "history.db")
-        db.execute("CREATE TRIGGER refuse BEFORE INSERT ON actions BEGIN SELECT RAISE(ABORT,'unavailable'); END")
+        db.execute("CREATE TRIGGER refuse BEFORE INSERT ON actions WHEN NEW.action='retry' BEGIN SELECT RAISE(ABORT,'unavailable'); END")
         db.close()
         subprocess.run(["node", "tests/hermes_frontend_contract.cjs"], cwd=ROOT, check=True, timeout=150,
                        env=dict(env, ORIGIN=origin, CARD=card, HERMES_PYTHON=sys.executable))
+        con = kanban_db_connect.connect()
+        try:
+            assert kb.get_task(con, question).status == "done"
+            assert con.execute("SELECT count(*) FROM task_comments WHERE task_id = ? AND body = 'CSV'",
+                               (question,)).fetchone()[0] == 1
+        finally:
+            con.close()
     finally:
         if process.poll() is None:
             children = psutil.Process(process.pid).children(recursive=True)

@@ -1763,10 +1763,16 @@ def collect_profiles() -> List[Dict[str, Any]]:
             "_appearance": appearance,
             **role,
         })
-    labels = Counter(p["label"].casefold() for p in profiles)
-    for profile in profiles:
-        if EXPOSE_LOCAL_LABELS and labels[profile["label"].casefold()] > 1:
-            profile["label"] += f" ({profile['name']})"
+    if EXPOSE_LOCAL_LABELS:
+        # A custom name may already include another profile's suffix.
+        labels = Counter(p["label"].casefold() for p in profiles)
+        qualified = set()
+        while any(count > 1 for count in labels.values()):
+            for profile in profiles:
+                if labels[profile["label"].casefold()] > 1 and profile["name"] not in qualified:
+                    qualified.add(profile["name"])
+                    profile["label"] += f" ({profile['name']})"
+            labels = Counter(p["label"].casefold() for p in profiles)
     return profiles
 
 
@@ -2108,14 +2114,15 @@ TASK_FIELDS = (
 )
 
 
-def task_revision(slug: str, row: sqlite3.Row, block_event: Any) -> str:
+def task_revision(slug: str, row: sqlite3.Row, block_event: Any, owner: Optional[str]) -> str:
     # Bind the confirmation to the board, owner, worker claim and question.
     # A keyed digest keeps private row values out of the browser.
-    state = json.dumps([slug, list(row), block_event], default=str)
+    state = json.dumps([slug, list(row), block_event, owner], default=str)
     return hashlib.blake2s(state.encode(), key=_PIN_SALT, digest_size=16).hexdigest()
 
 
 def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
+    identities = {p["name"]: p.get("_identity") for p in profiles}
     profile_states = {str(p.get("name")): p.get("state") for p in profiles}
     profile_gateway = {str(p.get("name")): p.get("gateway_state") for p in profiles}
     profile_public_names = profile_public_map(profiles)
@@ -2277,8 +2284,9 @@ def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
                     except (TypeError, ValueError):
                         forced_skills = []
                 revision = None
-                if board["_selectable"] and status in OPEN_KANBAN_STATUSES:
-                    revision = task_revision(raw_slug, t, block_events.get(task_id))
+                if (board["_selectable"] and status in OPEN_KANBAN_STATUSES
+                        and (assignee not in identities or identities[assignee])):
+                    revision = task_revision(raw_slug, t, block_events.get(task_id), identities.get(assignee))
                 tasks.append({
                     "_revision": revision,
                     "_sort_ts": max(safe_float(row_value(t, c)) for c in ("completed_at", "last_heartbeat_at", "started_at", "created_at")),
@@ -3606,6 +3614,14 @@ ACTION_LABELS = {
     "run_now": "Run now",
     "fix": "I fixed this",
 }
+ACTION_RESULTS = {"answer": "Answer posted", "retry": "Retry accepted", "reclaim": "Claim released",
+                  "assign": "Assigned", "reassign": "Reassigned"}
+# Only these fixed phrases may survive a switch to hidden labels.
+PUBLIC_ACTION_OUTCOMES = {
+    f"{result} · {phase}"
+    for result in (*ACTION_RESULTS.values(), "Reclaim accepted", "Owner unverified", "Different owner")
+    for phase in ("Still blocked", *map(str.title, KANBAN_COLUMNS))
+} | {"Request accepted · status unverified"}
 SUCCESS_RUN_OUTCOMES = {"completed", "review_requested"}
 CLOSED_KANBAN_STATUSES = {"done", "archived"}
 AGENT_TIMELINE_LIMIT = 40
@@ -3698,6 +3714,7 @@ def _profile_image(profile: Dict[str, Any]) -> Dict[str, Any]:
     return {
         **agent_ref(profile), "avatar": agent_avatar(str(profile["label"])),
         "emblem": profile.get("_emblem"), "pin_key": profile_pin(profile["name"], profile.get("_identity")),
+        "can_assign": bool(profile.get("_identity")),
         **profile.get("_appearance", {}),
     }
 
@@ -4420,10 +4437,15 @@ def build_agent_detail(scan: Dict[str, Any], agent_id: str, actions: List[Dict[s
         if not EXPOSE_LOCAL_LABELS and ":" not in ref:
             ref = safe_id(ref, str(action["target_kind"]))  # a raw id logged while labels were on
         label = action["label"] if EXPOSE_LOCAL_LABELS else display_name(ref, ref, "Task" if action["target_kind"] == "task" else "Job")
+        detail = action.get("detail")
+        if action["ok"] and not EXPOSE_LOCAL_LABELS:
+            detail = detail if detail in PUBLIC_ACTION_OUTCOMES else None
+        else:
+            detail = public_error(detail)
         timeline.append({
             "at": ts_to_iso(action["at"]), "_ts": float(action["at"]), "kind": "action",
             "text": f"You chose {ACTION_LABELS.get(action['action'], action['action'])}: {label}",
-            "detail": public_error(action.get("detail")), "state": "ok" if action["ok"] else "error",
+            "detail": detail, "state": "ok" if action["ok"] else "error",
         })
     timeline.sort(key=lambda event: event["_ts"], reverse=True)
     days = scan["agent_activity"].get(raw, {}).get("days", [])
@@ -6022,11 +6044,17 @@ def resolve_ref(kind: str, ref: str, board: Optional[str], revision: Optional[st
             slug, row, event = snapshot
             if _claim_warning(_worker_state(row), time.time()):
                 return None
-            if row["status"] in OPEN_KANBAN_STATUSES and task_revision(slug, row, event) == revision:
+            name = row_value(row, "assignee")
+            homes = dict(profile_homes())
+            owner = _local_identity(name, homes[name]) if name in homes else None
+            if name in homes and owner is None:
+                return None
+            if row["status"] in OPEN_KANBAN_STATUSES and task_revision(slug, row, event, owner) == revision:
                 return {"task_id": str(row["id"]), "board": slug}
     if kind == "profile":
         matches = [p for p in collect_profiles() if p["id"] == ref]
-        if len(matches) == 1 and profile_pin(matches[0]["name"], matches[0]["_identity"]) == revision:
+        if (len(matches) == 1 and matches[0]["_identity"]
+                and profile_pin(matches[0]["name"], matches[0]["_identity"]) == revision):
             return {"profile": matches[0]["name"]}
     return None
 
@@ -6066,8 +6094,7 @@ def _action_outcome(action: str, board: str, ref: str, destination: Optional[str
         return "Request accepted · status unverified", True
     _, row, _ = snapshot
     status = row["status"]
-    result = {"answer": "Answer posted", "retry": "Retry accepted", "reclaim": "Claim released",
-              "assign": "Assigned", "reassign": "Reassigned"}[action]
+    result = ACTION_RESULTS[action]
     check_board = status == "blocked" or (action == "reclaim" and status not in ("ready", "review"))
     if action == "reclaim" and status == "running":
         result = "Reclaim accepted"
