@@ -2,7 +2,7 @@
 
 See which [Hermes](https://github.com/NousResearch/hermes-agent) agent needs you and why. **Needs you** brings together blocked tasks, failed or late jobs, stalled workers and offline gateways across profiles.
 
-**New in Olympus 2.2.0** — Pin agents, follow retries over seven days and see when a job ran but its message failed to send. [Release notes](CHANGELOG.md) · [Verification and limits](PRODUCT.md#release-progress)
+**[Olympus 2.2.0](https://github.com/AIEngineerX/Olympus/releases/tag/v2.2.0)** is the latest published release. This branch previews [Pantheon for Desktop](#pantheon-on-desktop) in **2.3.0 (unreleased)**. [Changelog](CHANGELOG.md) · [Verification and limits](PRODUCT.md#release-progress)
 
 ![Dashboard showing the incident queue above seven agents and their weekly run history](screenshots/agents.png)
 
@@ -46,11 +46,23 @@ History covers seven UTC days by the time Hermes recorded the attempt. A grouped
 
 History shows up to 24 routines that Olympus can identify reliably and 21 attempts per routine. At 1,000 records for a profile in the window, Olympus flags limited coverage because Hermes may have removed older attempts. Check Hermes for omitted results. Older versions without an execution ledger show unavailable history. Dashboard screenshots use a sample team with labels enabled. Desktop captures use local test data on Windows.
 
+## Pantheon on Desktop
+
+**Would moving this task help?** Open **Olympus → Pantheon** and select the owner. Check the board and host limits first. If either is full, moving work to an idle agent won’t free a shared slot.
+
+| [Party and reserves](screenshots/party.png) | [Preview handoff](screenshots/handoff.png) |
+| --- | --- |
+| ![Light mode showing Athena using all three profile slots](screenshots/party.png) | ![Dark mode comparing Apollo and Iris against the same task requirements](screenshots/handoff.png) |
+
+In this sample, Athena is using all three slots. Apollo has two free and matches both required skill folders. Iris is idle but matches only one. Check permissions and dependencies in Hermes before deciding.
+
+Use **Add to party** to choose profiles for this session. Select **Preview handoff** on an owner with a ready task that lists comparable skills. With no other party members, Olympus compares reserves. **No work moves.** [How the comparison works](PANTHEON.md#what-the-prototype-can-decide)
+
 ## Controls and privacy
 
 Olympus monitors scheduled jobs. To make changes, choose **Open Cron** in the dashboard or **Open Routines** in Desktop. Check the profile and job in Hermes first. Routines opens the active profile's list.
 
-The dashboard can answer, retry, reclaim, reassign or assign Kanban work through Hermes. Each action asks for confirmation and records the result. Answering posts a comment and then moves the task to Ready. If the second step fails, check the task before posting again.
+The dashboard can answer, retry, reclaim, reassign or assign Kanban work through Hermes. Each action asks for confirmation and records the result. Answer posts a comment, rechecks the task and then requests Ready. If the comment was posted but the move could not be confirmed, close the dialog and check Kanban before posting again.
 
 Refresh Olympus after an upgrade. If a task or agent changes before confirmation, review it again. Hermes handles the final write separately. Keep controls off on shared boards where simultaneous edits could repeat work.
 

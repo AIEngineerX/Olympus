@@ -70,4 +70,4 @@ Windows Desktop 1.0.6 showed the difference between busy and unsuitable. Athena 
 
 Compare 2.2.0 plus Hermes Kanban with Pantheon plus the same Kanban board. Alternate order on comparable examples. Ask operators to identify a saturated profile, a shared cap with an idle reserve, and a board with incomplete evidence. Measure time to correct explanation, unnecessary reassignments and incorrect claims of available capacity. Advance beyond preview only if decisions improve without new unsafe choices. Before any writes, verify the target, board, permissions, claim and current task state at execution in Hermes.
 
-This is a Desktop experiment. Existing dashboard, package version, release and catalog stay unchanged.
+The [Desktop preview](README.md#pantheon-on-desktop) is part of the unreleased 2.3.0 candidate. The published 2.2.0 package does not include Pantheon. Dashboard controls remain separate.

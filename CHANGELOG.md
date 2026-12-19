@@ -6,15 +6,25 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Pantheon in Hermes Desktop compares seven-day run outcomes, profile
+  slots and shared board and host limits. Choose a party for the session.
+- Preview a handoff for a ready task with explicit skill requirements.
+  Compare local skill folders and free slots without moving the task.
+  Confirm permissions and dependencies separately in Hermes.
+
 ### Fixed
 
-- Recheck Kanban task and profile identity at confirmation. Reject stale
-  requests, recheck after posting an answer and report partial completion.
+- Recheck Kanban instructions, execution settings, ownership, worker claims
+  and profile identity at confirmation. Recheck after posting an answer.
+  If the move to Ready fails, show the posted result and remove Retry.
   Refresh old tabs before using controls.
 - Hide labels unless explicitly enabled and turn off Kanban controls when
-  Hermes reports a configuration error.
+  Hermes reports a configuration error or the controls value is invalid.
 - Keep scanning boards after malformed metadata, respect archived boards
-  with a UTF-8 byte order mark and withhold uncertain host totals.
+  with a UTF-8 byte order mark and withhold uncertain host totals. Show
+  an unavailable board when its metadata cannot be read.
 
 ### Security
 
