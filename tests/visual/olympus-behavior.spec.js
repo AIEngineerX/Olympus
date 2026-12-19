@@ -276,7 +276,7 @@ test.describe("Olympus behaviour", () => {
   test("the inspector shows how the agent works, not a copy of the board", async ({ page }) => {
     await openPage(page, { state: "noisy", agent: "profile:coder" });
     const inspector = page.locator(".olympus-inspector");
-    await expect(inspector.locator(".olympus-setup")).toHaveText("model claude-sonnet-5-5 · 0 skills · shares the default gateway · loop hard stop unattended only");
+    await expect(inspector.locator(".olympus-setup")).toHaveText("model claude-sonnet-5-5 · 0 skills · shares the default gateway · loop protection for unattended runs only");
 
     const working = inspector.locator(".olympus-inspector-section").filter({ has: page.getByRole("heading", { name: "How it's working" }) });
     await expect(working.locator(".olympus-signals li")).toHaveCount(3);
@@ -459,12 +459,12 @@ test.describe("Olympus behaviour", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 
-  test("with controls off, nothing can act and items link to their Hermes page", async ({ page }) => {
+  test("with controls off, Kanban changes are unavailable and items link to Hermes", async ({ page }) => {
     await openPage(page, { state: "noisy", controls: "off" });
     await expect(page.locator(".olympus-banner .olympus-button")).toHaveCount(0);
     await expect(page.locator(".olympus-roster .olympus-button")).toHaveCount(0);
     await expect(bannerItem(page, "Answer needed").getByRole("link", { name: "Open Kanban" })).toBeVisible();
-    await expect(page.locator(".olympus-controls-off")).toContainText("dashboard.olympus.controls: false");
+    await expect(page.locator(".olympus-controls-off")).toHaveText("Kanban changes are off. You can still track fixes.");
     expect(await writes(page)).toEqual([]);
   });
 

@@ -78,6 +78,12 @@
     return new URLSearchParams(window.location.search).get(name);
   }
 
+  // A numbered private alias can be reassigned between page loads. Never
+  // restore it from a link, even if the link predates this restriction.
+  function linkableAgent(id) {
+    return /^profile:profile_\d+$/.test(id) ? null : id;
+  }
+
   function writeParam(name, value) {
     const params = new URLSearchParams(window.location.search);
     if (value) params.set(name, value);
@@ -205,6 +211,9 @@
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState(false);
     const trigger = useRef(null);
+    useEffect(() => {
+      if (open) trigger.current.closest(".olympus-inspector").scrollTop = 0;
+    }, [open]);
     function close() {
       setOpen(false);
       trigger.current?.focus();
@@ -235,10 +244,11 @@
       el("button", { type: "button", ref: trigger, className: "olympus-link-button", "aria-expanded": open,
         onClick: () => setOpen(!open) }, open ? "Close portraits" : "Change portrait"),
       open ? el("div", { className: "olympus-choices", role: "group", "aria-label": "Portrait for " + agent.label },
-        el("p", null, "Choose a portrait for " + agent.label + ". Hermes photos stay in Desktop."),
+        el("p", null, "Automatic picks a portrait for this profile. Hermes avatar shows an engraving here. Your photo stays in Desktop."),
         el("div", { className: "olympus-myths" }, MYTHS.map(name => option(name, name[0].toUpperCase() + name.slice(1),
           el(Emblem, { agent: { ...agent, portrait: name } })))),
-        el("div", { className: "olympus-defaults" }, option("auto", "Automatic"),
+        el("div", { className: "olympus-defaults" }, option("auto", "Automatic",
+          agent.automatic_portrait && el(Emblem, { agent: { ...agent, portrait: agent.automatic_portrait } })),
           option("native", "Hermes avatar", el(Emblem, { agent: { ...agent, portrait: "native" } }))),
         error ? el("p", { role: "alert" }, "Could not confirm the portrait. Refresh and check the agent.") : null
       ) : null);
@@ -445,7 +455,7 @@
         const log = await logAction(action, name, owner, false, reason, ownerPin);
         setPhase(error instanceof AnswerPosted ? "posted" : "failed");
         setMessage(log?.recorded ? reason : reason + " " + LOG_WARNING);
-        if (!log?.recorded) onDone(null, true);
+        onDone(null, !log?.recorded);
         return;
       }
       const log = await logAction(action, name, owner, true, null, ownerPin, selected?.pin_key);
@@ -765,7 +775,7 @@
       el("p", null, days[0] + " – " + days[6] + " · UTC · Select a day to inspect attempts. Days with failures stay marked after a retry."),
       unreadable.length ? el("p", { role: "status" }, "Could not read routines for " + unreadable.join(", ")) : null,
       omitted ? el("p", null, omitted + " more routines outside this preview. Check Hermes for the full list.") : null,
-      !rows.length ? el("p", null, "No routines found in readable profiles.") : null,
+      !rows.length ? el("p", null, unreadable.length ? "No scheduled routines found in the profiles checked." : "No scheduled routines found.") : null,
       rows.length ? el("div", { className: "olympus-week-row olympus-week-head", "aria-hidden": true },
         el("span", null, "Routine and agent"),
         el("div", { className: "olympus-week-days" }, days.map((day) =>
@@ -992,7 +1002,9 @@
       plural(Number(s.skills || 0), "skill"),
       gateway,
       asList(s.platforms).length ? "on " + s.platforms.join(", ") : null,
-      "loop hard stop " + (s.loop_stop || "unknown") + (s.max_turns ? ", max " + s.max_turns + " turns" : "")
+      { "unattended only": "loop protection for unattended runs only", "all sessions": "loop protection for all sessions",
+        off: "loop protection off" }[s.loop_stop] || "loop protection unknown",
+      s.max_turns ? "up to " + s.max_turns + " turns" : null
     ].filter(Boolean).join(" · ");
   }
 
@@ -1067,11 +1079,12 @@
   // The head every side panel shares: a back control for the narrow layout,
   // the avatar, the title with its lines of detail, and the controls with
   // the close button last.
-  function InspectorHead({ backLabel, agent, title, details, controls, closeLabel, onClose }) {
+  function InspectorHead({ backLabel, agent, title, picker, details, controls, closeLabel, onClose }) {
     return el("div", { className: "olympus-inspector-head" },
       el("button", { type: "button", className: "olympus-back", onClick: onClose }, backLabel),
       agent ? el(Avatar, { agent, size: "large" }) : null,
-      el("div", { className: "olympus-inspector-title" }, el("h2", null, title), details),
+      el("div", { className: "olympus-inspector-title" },
+        el("div", { className: "olympus-inspector-name" }, el("h2", null, title), picker), details),
       el("div", { className: "olympus-inspector-controls" },
         controls,
         el("button", { type: "button", className: "olympus-close", "aria-label": closeLabel, onClick: onClose }, "×")
@@ -1080,14 +1093,15 @@
   }
 
   function Inspector({ agentId, detail, error, ctx, onClose }) {
-    const row = ctx.agentById[agentId];
-    const agent = row || detail?.agent;
+    const agent = ctx.agentById[agentId];
     if (!agent) return null;
+    if (detail && (detail.agent.id !== agentId || detail.agent.pin_key !== agent.pin_key)) detail = null;
     const usage = (detail && detail.usage) || {};
     const success = (detail && detail.success) || {};
     return el(InspectorPanel, { key: agentId, label: "Agent " + agent.label, onClose },
       el(InspectorHead, {
         backLabel: "Back to agents", agent, title: agent.label, closeLabel: "Close inspector", onClose,
+        picker: agent.portrait_choice && agent.pin_key ? el(PortraitPicker, { key: agent.pin_key, agent, ctx }) : null,
         details: [
           el("p", { key: "role" }, agent.role || ROLE_TEXT[agent.role_state] || ""),
           agent.setup ? el("p", { key: "setup", className: "olympus-setup" }, setupLine(agent.setup)) : null,
@@ -1104,7 +1118,6 @@
         ]
       }),
       ctx.feedback,
-      agent.portrait_choice && agent.pin_key ? el(PortraitPicker, { key: agent.pin_key, agent, ctx }) : null,
       error ? el("p", { className: "olympus-error-text", role: "alert" }, "Could not load this agent: " + error) : null,
       !detail && !error ? el(RosterSkeleton) : null,
       detail && detail.start_gateway ? el("p", { className: "olympus-note" }, "No active gateway detected for this profile. To start one, use ", el("code", null, detail.start_gateway), ".") : null,
@@ -2732,7 +2745,7 @@
     const [days, setDays] = useState(readParam("days") === "30" ? 30 : 7);
     const [runRef, setRunRef] = useState(readParam("run"));
     const [day, setDay] = useState(readParam("day"));
-    const [selected, setSelected] = useState(readParam("agent"));
+    const [selected, setSelected] = useState(() => linkableAgent(readParam("agent")));
     const [detail, setDetail] = useState(null);
     const [detailError, setDetailError] = useState(null);
     const [sort, setSort] = useState("status");
@@ -2844,6 +2857,7 @@
 
     useEffect(() => {
       mounted.current = true;
+      if (readParam("agent") && !selectedRef.current) writeParam("agent", null);
       load();
       return () => {
         mounted.current = false;
@@ -2852,19 +2866,23 @@
       };
     }, []);
 
-    function openAgent(agentId) {
-      const active = document.activeElement;
-      if (active && active.matches && active.matches("tr[data-agent]")) lastRow.current = active.getAttribute("data-agent");
-      else lastRow.current = agentId;
+    function selectAgent(agentId) {
       selectedRef.current = agentId;
       selectedPin.current = agentById[agentId]?.pin_key;
       setSelected(agentId);
       setDetail(null);
       setDetailError(null);
+      writeParam("agent", linkableAgent(agentId));
+      loadDetail(agentId);
+    }
+
+    function openAgent(agentId) {
+      const active = document.activeElement;
+      if (active && active.matches && active.matches("tr[data-agent]")) lastRow.current = active.getAttribute("data-agent");
+      else lastRow.current = agentId;
+      selectAgent(agentId);
       setView("agents");
       writeParam("view", null);
-      writeParam("agent", agentId);
-      loadDetail(agentId);
     }
 
     function showRun(ref) {
@@ -2879,10 +2897,7 @@
         return;
       }
       lastRow.current = agentId;
-      selectedRef.current = agentId;
-      selectedPin.current = agentById[agentId]?.pin_key;
-      setSelected(agentId);
-      writeParam("agent", agentId);
+      selectAgent(agentId);
       setDay(null);
       writeParam("day", null);
       showRun(null);
@@ -2897,6 +2912,9 @@
       writeParam("day", value);
       if (value && !agentId && selectedRef.current) {
         selectedRef.current = null;
+        selectedPin.current = null;
+        setDetail(null);
+        setDetailError(null);
         setSelected(null);
         writeParam("agent", null);
       }
@@ -2935,6 +2953,11 @@
 
     // After a control succeeds, say so (the item it fixed usually leaves the
     // queue on the refresh) and refresh at once so the change shows.
+    function refresh() {
+      if (inFlight.current) refreshPending.current = true;
+      else load();
+    }
+
     function onActionDone(message, missedLog, checkBoard) {
       if (missedLog) setLogWarning(true);
       if (message) {
@@ -2942,8 +2965,7 @@
         window.clearTimeout(noticeTimer.current);
         noticeTimer.current = window.setTimeout(() => setNotice(null), NOTICE_MS);
       }
-      window.clearTimeout(pollTimer.current);
-      if (message !== null && !inFlight.current) load();
+      refresh();
     }
 
     // A glance popup (the browsers without Document Picture-in-Picture)
@@ -3037,10 +3059,7 @@
       openRun: openRunHere,
       onActionDone,
       loading,
-      refresh: () => {
-        if (inFlight.current) refreshPending.current = true;
-        else load();
-      },
+      refresh,
       feedback: el(React.Fragment, null,
         el("p", { className: cx("olympus-notice", notice && "olympus-notice-shown", notice?.checkBoard && "olympus-check-board"), role: "status" },
           notice?.message || "", notice?.checkBoard ? el("a", { className: "olympus-link", href: routeLink("/kanban") }, "Open Kanban") : null),
@@ -3048,7 +3067,7 @@
           LOG_WARNING,
           el("button", { type: "button", className: "olympus-button", onClick: () => setLogWarning(false) }, "Dismiss")) : null)
     };
-    const open = selected && (agentById[selected] || detail);
+    const open = selected && agentById[selected];
 
     let body;
     if (error) body = el("p", { className: "olympus-error-text", role: "alert" }, "Olympus could not read Hermes: " + error);
@@ -3068,7 +3087,8 @@
         el("div", { className: "olympus-roster-wrap" },
           el(Roster, { agents, queue: data.needs_you, selected, ctx, sort, onSort: setSort }),
           el(EmptyNote, { agents }),
-          !ctx.controls ? el("p", { className: "olympus-muted olympus-controls-off" }, "Controls are off. Check your Hermes configuration or keep dashboard.olympus.controls: false for read-only monitoring.") : null
+          !ctx.controls ? el("p", { className: "olympus-muted olympus-controls-off" }, "Kanban changes are off. You can still track fixes" +
+            (agents.some(a => a.portrait_choice) ? " and choose portraits." : ".")) : null
         ),
         open ? el(Inspector, { agentId: selected, detail, error: detailError, ctx, onClose: closeAgent }) : null
       )

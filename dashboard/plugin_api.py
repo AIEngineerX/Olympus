@@ -1736,6 +1736,7 @@ def collect_profiles() -> List[Dict[str, Any]]:
             profile_number = 0 if name == "default" else 1 + slot % 7
             choice = choices.get(identity, "auto")
             automatic = "hermes" if name == "default" else name if name in PORTRAITS else PORTRAITS[slot % len(PORTRAITS)]
+            appearance["automatic_portrait"] = automatic
             appearance["portrait"] = choice if choice in (*PORTRAITS, "native") else automatic
             if identity:
                 appearance["portrait_choice"] = choice
@@ -2452,13 +2453,13 @@ def collect_health(profiles: List[Dict[str, Any]], cron: List[Dict[str, Any]]) -
         summary = "1 scheduled job reports an error." if len(failed_cron) == 1 else f"{len(failed_cron)} scheduled jobs report errors."
     elif recent_errors:
         status_label = "Needs review"
-        summary = "Log tail contains failure terms. Inspect logs."
+        summary = "The last lines of a log mention errors. Open Logs to check when."
     elif not gateway_running:
         status_label = "Check gateway"
         summary = "No visible gateway process was detected."
     else:
         status_label = "Healthy"
-        summary = "No cron failures or log failure terms detected in the current scan."
+        summary = "No failed routines or error messages found in the latest scan."
     return {
         "status": status,
         "status_label": status_label,

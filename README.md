@@ -40,7 +40,7 @@ For a fresh catalog install, use `hermes plugins install olympus` as the first c
 | Can I watch several agents at once? | [Floor](screenshots/floor.png) groups helpers under each agent. [Pop out](screenshots/glance.png) keeps a compact roster nearby. |
 | Which runs failed or cost more? | [Performance](screenshots/performance.png) compares periods and opens individual runs. **Checks** covers backlog, spend, skills and policy. |
 
-To keep an agent at the top while the page is open, choose **Pin** on Desktop or **Pin agent** in the dashboard inspector. The incident queue keeps its urgency order. Private profiles use anonymous portraits. Check the label before acting, since artwork can repeat.
+To keep an agent at the top while the page is open, choose **Pin** on Desktop or **Pin agent** in the dashboard inspector. The incident queue keeps its urgency order. Private profiles use anonymous portraits. Check the label before acting, since artwork can repeat. Numbered profile selections stay in the current page and clear on reload because those numbers can change.
 
 History covers seven UTC days by the time Hermes recorded the attempt. A grouped miss can cover several earlier slots. **Delivered** means Hermes recorded delivery. **No send** includes local or suppressed output. Missing records cannot establish a missed run. A day stays marked if any visible attempt failed, even after a retry.
 

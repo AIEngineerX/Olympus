@@ -316,7 +316,7 @@ function RoutineHistory({ history, agents }) {
     el("p", null, days[0] + " – " + days[6] + " · UTC · Select a day to inspect attempts. Days with failures stay marked after a retry."),
     unreadable.length ? el("p", { role: "status" }, "Could not read routines for " + unreadable.join(", ")) : null,
     omitted ? el("p", null, omitted + " more routines outside this preview. Check Hermes for the full list.") : null,
-    !rows.length ? el("p", null, "No routines found in readable profiles.") : null,
+    !rows.length ? el("p", null, unreadable.length ? "No scheduled routines found in the profiles checked." : "No scheduled routines found.") : null,
     rows.length ? el("div", { className: "olympus-week-row olympus-week-head", "aria-hidden": true },
       el("span", null, "Routine and agent"),
       el("div", { className: "olympus-week-days" }, days.map((day) =>
@@ -363,7 +363,7 @@ function RoutineHistory({ history, agents }) {
   );
 }
 
-function AgentList({ agents, pins, setPins }) {
+function AgentList({ agents, pins, setPins, stale }) {
   const pinned = (agent) => pins.includes(agent.pin_key)
   const sorted = agents.slice().sort((a, b) => Number(pinned(b)) - Number(pinned(a)))
   return jsx(Section, {
@@ -376,7 +376,7 @@ function AgentList({ agents, pins, setPins }) {
           jsx('strong', { children: agent.label }),
           jsx('div', { style: text.secondary, children: currentWork(agent) })
         ] }),
-        jsx('span', { className: agent.status === 'working' ? 'olympus-working' : undefined,
+        jsx('span', { className: !stale && agent.status === 'working' ? 'olympus-working' : undefined,
           style: { fontWeight: 600, color: ['failed', 'stalled'].includes(agent.status)
           ? 'var(--portal-status-error-ink, var(--ui-text-primary))' : 'inherit' }, children: agent.status_label }),
         agent.pin_key ? jsx('button', {
@@ -430,6 +430,9 @@ function PortraitPicker({ agent, ctx, refresh, disabled }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(false)
   const trigger = useRef(null)
+  useEffect(() => {
+    if (open) trigger.current?.closest('.oly-person')?.scrollIntoView({ block: 'nearest' })
+  }, [open])
   if (!visible || !agent.portrait_choice || !portraits) return null
   function close() {
     setOpen(false)
@@ -461,11 +464,11 @@ function PortraitPicker({ agent, ctx, refresh, disabled }) {
     jsx('button', { type: 'button', ref: trigger, 'aria-expanded': open, onClick: () => setOpen(!open),
       children: open ? 'Close portraits' : 'Change portrait' }),
     open ? jsxs('div', { className: 'oly-choices', role: 'group', 'aria-label': 'Portrait for ' + agent.label, children: [
-      jsx('p', { children: 'Choose a portrait for ' + agent.label + '. Your Hermes avatar stays saved.' }),
+      jsx('p', { children: 'Automatic keeps your Hermes avatar in lists. Choose Hermes avatar to use it here too.' }),
       jsx('div', { className: 'oly-myths', children: MYTHS.map(name => option(name, name[0].toUpperCase() + name.slice(1),
         jsx(Cameo, { name, art: portraits, size: 44 }))) }),
       jsxs('div', { className: 'oly-defaults', children: [
-        option('auto', 'Automatic', null),
+        option('auto', 'Automatic', MYTHS.includes(agent.automatic_portrait) ? jsx(Cameo, { name: agent.automatic_portrait, art: portraits, size: 26 }) : null),
         option('native', 'Hermes avatar', jsx(NativeAvatar, { id: agent.id, slot: agent.emblem, size: 26 }))
       ] }),
       error ? jsx('p', { role: 'alert', children: 'Could not confirm the portrait. Refresh and check the agent.' }) : null
@@ -602,19 +605,21 @@ function Pantheon({ ctx, agents, board, party, setParty, stale, loading, refresh
         group('Party', team), bench.length ? group('Reserves', bench) : null
       ] }),
       jsxs('section', { className: 'oly-focus', ref: details, tabIndex: -1, 'aria-label': 'Agent details', children: [
-        preview && !selected ? jsx('p', { role: 'status',
-          children: 'The original agent is no longer available. Select an agent to start a new preview.'
-        }) : jsxs('div', { className: 'oly-identity', children: [
-          jsx(Portrait, { agent }),
-          jsxs('div', { children: [
-            preview ? jsx('strong', { children: 'Handoff from' }) : null,
-            jsx('h3', { style: display, children: agent.label }),
-            agent.role ? jsx('p', { children: agent.role }) : null,
-            jsx('strong', { children: agent.status_label }),
-            !preview && agent.current?.label ? jsx('p', { className: 'oly-now', children: currentWork(agent) }) : null
-          ] })
-        ] }, agent.pin_key),
-        !preview ? jsx(PortraitPicker, { agent, ctx, refresh, disabled: stale || loading }, 'portrait:' + agent.pin_key) : null,
+        jsxs('div', { className: 'oly-person', children: [
+          preview && !selected ? jsx('p', { role: 'status',
+            children: 'The original agent is no longer available. Select an agent to start a new preview.'
+          }) : jsxs('div', { className: 'oly-identity', children: [
+            jsx(Portrait, { agent }),
+            jsxs('div', { children: [
+              preview ? jsx('strong', { children: 'Handoff from' }) : null,
+              jsx('h3', { style: display, children: agent.label }),
+              agent.role ? jsx('p', { children: agent.role }) : null,
+              jsx('strong', { children: agent.status_label }),
+              !preview && agent.current?.label ? jsx('p', { className: 'oly-now', children: currentWork(agent) }) : null
+            ] })
+          ] }, agent.pin_key),
+          !preview ? jsx(PortraitPicker, { agent, ctx, refresh, disabled: stale || loading }, 'portrait:' + agent.pin_key) : null,
+        ] }),
         preview && !selected ? null : preview ? jsxs(React.Fragment, { children: [
           stale ? jsx('p', { role: 'alert', children: guidance }) : jsx(Handoff, {
             tasks, selected: preview, choose: setPreview, agent, board,
@@ -632,8 +637,8 @@ function Pantheon({ ctx, agents, board, party, setParty, stale, loading, refresh
           usage ? jsx('p', { children: usage.ready + ' ready · ' + usage.blocked + ' blocked on this board' }) : null,
           jsx('div', { className: 'oly-guidance', children: guidance }),
           !stale && room > 0 ? jsx('p', { children: room === 1
-            ? 'The board and host limits leave at most one more slot to share.'
-            : 'The board and host limits leave at most ' + room + ' more slots to share.' }) : null,
+            ? 'Up to 1 shared slot is available.'
+            : 'Up to ' + room + ' shared slots are available.' }) : null,
           agent.status_reason ? jsx('p', { children: agent.status_reason }) : null,
           jsxs('div', { className: 'oly-party-action', children: [
             tasks.length && !stale ? jsx(Button, { onClick: () => review(tasks[0].ref), children: 'Preview handoff' }) : null,
@@ -769,11 +774,6 @@ function OlympusPage({ ctx, connectionId }) {
   const adviceKeys = new Set(findings.filter(item => item.severity !== 'critical').map(item => item.key))
   const queue = (data.needs_you || []).filter(item => item.kind !== 'finding' || !adviceKeys.has(item.key))
   const health = data.health || {}
-  const summary = view === 'Pantheon'
-    ? 'Compare your party’s workload and skills before a handoff.'
-    : health.failed_cron_count && health.cron_count
-    ? health.cron_count + (health.cron_count === 1 ? ' routine' : ' routines') + ' · ' + health.failed_cron_count + (health.failed_cron_count === 1 ? ' needs attention' : ' need attention')
-    : health.summary
   const queued = new Set(queue.map(item => item.key))
   const advice = []
   for (const item of findings) {
@@ -782,6 +782,11 @@ function OlympusPage({ ctx, connectionId }) {
     if (item.severity === 'critical') queue.push({ ...item, kind: 'finding' })
     else advice.push(item)
   }
+  const summary = view === 'Pantheon' ? 'Compare your party’s workload and skills before a handoff.'
+    : view === 'Agents' && queue.length ? queue.length + (queue.length === 1 ? ' item needs your attention' : ' items need your attention')
+    : health.failed_cron_count && health.cron_count
+      ? health.cron_count + (health.cron_count === 1 ? ' routine' : ' routines') + ' · ' + health.failed_cron_count + (health.failed_cron_count === 1 ? ' needs attention' : ' need attention')
+      : health.summary
   const fixes = data.fixes || []
   const fixKeys = new Set(fixes.map(fix => fix.key))
   const setFixes = next => setData(prev => ({ ...prev, fixes: next }))
@@ -830,7 +835,9 @@ function OlympusPage({ ctx, connectionId }) {
         .oly-member:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
         .oly-limit { color: color-mix(in srgb, var(--portal-status-attention, currentColor) 65%, var(--ui-text-primary)); font-weight: 600; }
         .oly-focus { padding: 0 4px 0 clamp(22px,4cqw,44px); }
-        .oly-identity { margin-bottom: 22px; gap: 24px; padding: 5px; }
+        .oly-person { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 12px; margin-bottom: 20px; }
+        .oly-identity { gap: 20px; padding: 5px; min-width: 0; }
+        .oly-customize { display: contents; }
         .oly-identity h3 { font-size: clamp(2rem,4cqw,2.75rem); }
         .oly-identity p { margin: 4px 0; }
         .oly-identity .oly-now { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -840,11 +847,10 @@ function OlympusPage({ ctx, connectionId }) {
           background-color: oklch(from currentColor .943 .024 80); background-blend-mode: multiply;
           outline: 1px solid oklch(from currentColor clamp(.51,l,.8) .103 80); outline-offset: 3px;
         }
-        .oly-customize { margin: -6px 0 16px; }
         .oly-customize button { font: inherit; color: inherit; background: none; cursor: pointer; border: 0; }
         .oly-customize > button { font-size: .875rem; padding: 6px 0; text-decoration: underline; text-underline-offset: 4px; }
         .oly-customize button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-        .oly-choices { margin-top: 8px; padding: 14px 0; border-block: 1px solid var(--line); font-size: .875rem; }
+        .oly-choices { grid-column: 1 / -1; padding: 14px 0; border-block: 1px solid var(--line); font-size: .875rem; }
         .oly-myths { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); margin: 12px 0; gap: 4px; }
         .oly-choices button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 4px; min-height: 44px; }
         .oly-myths button { flex-direction: column; font-size: .8125rem; }
@@ -853,6 +859,8 @@ function OlympusPage({ ctx, connectionId }) {
         .oly-choices button:disabled { opacity: .6; }
         .oly-defaults { display: flex; flex-wrap: wrap; gap: 16px; }
         @container (max-width: 880px) {
+          .oly-person { grid-template-columns: minmax(0,1fr); gap: 6px; }
+          .oly-customize > button { justify-self: start; }
           .oly-myths { grid-template-columns: repeat(3,minmax(0,1fr)); }
           .oly-customize > button { min-height: 44px; }
         }
@@ -888,7 +896,10 @@ function OlympusPage({ ctx, connectionId }) {
           .oly-party-body { grid-template-columns: minmax(0,1fr); gap: 22px; }
           .oly-roster, .oly-focus { padding: 0; border: none; }
           .oly-focus { grid-row: 1; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
-          .oly-identity { gap: 14px; margin-bottom: 14px; }
+          .oly-identity { gap: 14px; }
+          .oly-person:has(.oly-choices) .oly-identity > .oly-portrait { width: 68px; }
+          .oly-person:has(.oly-choices) .oly-identity h3 { font-size: 1.5rem; }
+          .oly-person:has(.oly-choices) .oly-identity p { display: none; }
           .oly-portrait { width: min(36cqw,136px); }
           .oly-match { gap: 7px; }
           .oly-party-action button { min-height: 44px; }
@@ -1058,7 +1069,7 @@ function OlympusPage({ ctx, connectionId }) {
         })
       }),
       data.agents?.agents?.length ? jsx(Appearance.Provider, { value: { visible, connectionId, portraits }, children:
-          jsx(AgentList, { agents: data.agents.agents, pins, setPins })
+          jsx(AgentList, { agents: data.agents.agents, pins, setPins, stale: !!error })
         }) : null,
       advice.length ? jsxs('section', {
         children: [

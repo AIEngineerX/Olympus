@@ -67,6 +67,7 @@
 }
 
 .olympus-page code {
+  color: var(--olympus-fg);
   padding: 1px 5px;
   border-radius: var(--olympus-radius-sm);
   background: var(--color-muted);
@@ -336,11 +337,14 @@
 .olympus-portrait[data-myth="atlas"] { background-position: 0 100%; }
 .olympus-portrait[data-myth="clio"] { background-position: 50% 100%; }
 .olympus-portrait[data-myth="iris"] { background-position: 100% 100%; }
-.olympus-customize { margin-block: 8px; }
+.olympus-inspector-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.olympus-inspector-name h2 { min-width: 0; }
+.olympus-customize { display: contents; }
 .olympus-customize > button { min-height: 44px; }
-.olympus-choices { padding-block: 8px; font-size: 13px; }
+.olympus-choices { flex-basis: 100%; min-width: 0; padding-block: 8px; font-size: 13px; }
 .olympus-myths { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
-.olympus-defaults { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.olympus-defaults { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; }
+.olympus-defaults .olympus-portrait { width: 24px; height: 24px; }
 .olympus-choices button {
   display: flex; justify-content: center; align-items: center; gap: 6px; min-height: 44px;
   padding: 8px 4px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
@@ -895,6 +899,9 @@
 
 .olympus-agent-name {
   display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  white-space: normal;
+  overflow-wrap: anywhere;
   max-width: calc(100% - 42px);
   margin-left: 10px;
   vertical-align: middle;
@@ -1145,6 +1152,8 @@
 /* ------------------------------------------------------------------ */
 
 .olympus-inspector {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   margin: 0;
   width: auto;
   height: auto;
@@ -2833,6 +2842,10 @@ button.olympus-token-day {
 }
 
 .olympus-page button.olympus-floor-name {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
   font-size: 15px;
   font-weight: 600;
   text-decoration-color: transparent;

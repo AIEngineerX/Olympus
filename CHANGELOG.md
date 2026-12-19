@@ -24,6 +24,12 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Keep inspector controls with the selected agent when switching between
+  Performance and Agents. Discard numbered profile links on reload and
+  continue polling after a rejected action and failed log write.
+- Wrap long profile names, improve gateway command contrast and show
+  the automatic portrait before selection. Pause Desktop working indicators
+  when the last refresh fails.
 - Keep saved portraits and new action and fix history with their owner when
   profiles change order. Reject stale portrait edits and close an inspector
   whose anonymous number now refers to someone else.
