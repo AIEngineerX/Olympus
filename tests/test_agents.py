@@ -190,7 +190,9 @@ class GatewayAgentsTest(AgentsHome):
         self.assertNotIn("An agent is looping or tool-thrashing", [item["title"] for item in queue])
         self.assertIn("An agent is looping or tool-thrashing", [item["title"] for item in scan["tuning"]["agent_hq"]["recommendations"]])
         self.assertEqual([a["id"] for a in answer["actions"]], ["answer"])
-        self.assertEqual(answer["actions"][0]["target"], {"kind": "task", "ref": "t-answer", "board": "default", "status": "blocked", "name": "Pick a database"})
+        target = answer["actions"][0]["target"]
+        self.assertRegex(target["revision"], r"^[0-9a-f]{32}$")
+        self.assertEqual({k: v for k, v in target.items() if k != "revision"}, {"kind": "task", "ref": "t-answer", "board": "default", "status": "blocked", "name": "Pick a database"})
         self.assertEqual(answer["since"], iso(int(self.now) - 7200))  # when it blocked, not when it was created
         self.assertEqual([a["id"] for a in stalled["actions"]], ["reclaim", "reassign"])
         self.assertIn("heartbeat is stale", stalled["detail"])
@@ -485,19 +487,120 @@ class AgentsTest(AgentsHome):
         self.assertEqual(private["detail"], "The agent stopped on a question only you can answer. Open the task in Kanban to read it.")
         self.assertNotIn("Which version", json.dumps(private))
 
+    def test_safety_labels_require_explicit_opt_in(self):
+        for value in ('"false"', '"off"', '"no"', '"typo"', False, True):
+            with self.subTest(value=value):
+                self.configure(expose_local_labels=value)
+                data = json.dumps(plugin_api.overview())
+                self.assertEqual("Pick a database" in data, value is True)
+                self.assertEqual("profile:coder" in data, value is True)
+
+    def test_safety_broken_config_denies_controls(self):
+        path = self.home / "config.yaml"
+        for text in ("dashboard:\n  olympus:\n    controls: false\ninvalid: [\n",
+                     "dashboard:\n  olympus: [controls]\n"):
+            with self.subTest(text=text):
+                path.write_text(text)
+                self.assertFalse(plugin_api.overview()["controls"])
+                self.assertFalse(plugin_api.resolve("profile", "profile:default")["allowed"])
+        self.configure(controls=True)
+        self.assertTrue(plugin_api.overview()["controls"])
+        self.configure(controls=False)
+        self.assertFalse(plugin_api.overview()["controls"])
+
+    def test_safety_boards_survive_bad_neighbors_and_bom(self):
+        boards = self.home / "kanban" / "boards"
+        first, second = boards / "a-invalid", boards / "second"
+        first.mkdir(parents=True)
+        second.mkdir()
+        (second / "board.json").write_text("{}")
+        with closing(sqlite3.connect(second / "kanban.db")) as con, con:
+            con.execute("CREATE TABLE tasks (id TEXT, status TEXT, assignee TEXT, created_at INTEGER)")
+            con.execute("INSERT INTO tasks VALUES ('second', 'running', 'coder', 1)")
+        for value in ("[1]", '"bad"', "{}"):
+            with self.subTest(value=value):
+                (first / "board.json").write_text(value)
+                self.assertEqual(plugin_api.overview()["pantheon"]["host_running"], 2)
+        (second / "board.json").write_text('{"archived": true}', encoding="utf-8-sig")
+        self.assertEqual(plugin_api.overview()["pantheon"]["host_running"], 1)
+        (second / "board.json").write_text("{")
+        self.assertIsNone(plugin_api.overview()["pantheon"]["host_running"])
+
+    def test_invalid_controls_cannot_authorize_writes(self):
+        for value in (-1, 2, "record", "allow", '"false"', "null"):
+            with self.subTest(value=value):
+                self.configure(controls=value)
+                self.assertFalse(plugin_api.resolve("profile", "profile:default")["allowed"])
+
+    def test_uncertain_active_board_never_switches_to_default(self):
+        second = self.home / "kanban" / "boards" / "second"
+        second.mkdir(parents=True)
+        with closing(sqlite3.connect(second / "kanban.db")) as con, con:
+            con.execute("CREATE TABLE tasks(id TEXT, status TEXT, assignee TEXT, created_at INTEGER)")
+        (self.home / "kanban" / "current").write_text("second")
+        for content, expected in (("null", 0), ("[1]", 0), ("{", None)):
+            (second / "board.json").write_text(content)
+            for override in ("", "second"):
+                with self.subTest(content=content, override=override):
+                    os.environ["HERMES_KANBAN_BOARD"] = override
+                    party = plugin_api.overview()["pantheon"]
+                    self.assertEqual(party["available"], expected is not None)
+                    self.assertEqual(party.get("running"), expected)
+
+    def test_safety_retry_rejects_completed_card_and_old_tabs(self):
+        with closing(sqlite3.connect(self.home / "kanban.db")) as con, con:
+            con.execute("UPDATE tasks SET block_kind='capability' WHERE id='t-answer'")
+        item = next(q for q in plugin_api.overview()["needs_you"] if q["kind"] == "blocked")
+        target = next(a["target"] for a in item["actions"] if a["id"] == "retry")
+        args = ("task", target["ref"], target["board"])
+        self.assertFalse(plugin_api.resolve(*args)["found"])
+        self.assertTrue(plugin_api.resolve(*args, revision=target["revision"])["found"])
+        with closing(sqlite3.connect(self.home / "kanban.db")) as con, con:
+            con.execute("UPDATE tasks SET status='done' WHERE id='t-answer'")
+        result = plugin_api.resolve(*args, revision=target["revision"])
+        self.assertFalse(result["found"])
+        self.assertNotIn("task_id", result)
+
+    def test_safety_changed_owner_claim_or_question_invalidates_confirmation(self):
+        with closing(sqlite3.connect(self.home / "kanban.db")) as con, con:
+            con.execute("ALTER TABLE tasks ADD COLUMN claim_lock TEXT")
+            con.execute("ALTER TABLE task_events ADD COLUMN payload TEXT")
+            for kind, sql in (
+                ("answer", "UPDATE tasks SET assignee='ops' WHERE id='t-answer'"),
+                ("stalled", "UPDATE tasks SET claim_lock='new-claim' WHERE id='t-stalled'"),
+                ("answer", "INSERT INTO task_events(task_id,kind,created_at,payload) VALUES ('t-answer','blocked',2000000000,'{}')"),
+            ):
+                with self.subTest(kind=kind):
+                    item = next(q for q in plugin_api.overview()["needs_you"] if q["kind"] == kind)
+                    target = item["actions"][0]["target"]
+                    args = ("task", target["ref"], target["board"], target["revision"])
+                    self.assertTrue(plugin_api.resolve(*args)["found"])
+                    con.execute(sql)
+                    con.commit()
+                    self.assertFalse(plugin_api.resolve(*args)["found"])
+
+    def test_safety_anonymous_profile_renumbering_fails_closed(self):
+        rows = plugin_api.overview()["agents"]["agents"]
+        agent = next(a for a in rows if a["id"] == "profile:profile_1")
+        args = ("profile", agent["id"], None, agent["pin_key"])
+        self.assertEqual(plugin_api.resolve(*args)["profile"], "coder")
+        (self.home / "profiles" / "aaa").mkdir()
+        self.assertFalse(plugin_api.resolve(*args)["found"])
+
     def test_refs_resolve_to_raw_ids_only_at_click_time(self):
         scan = plugin_api.scan_hermes()
         queue = {item["kind"]: item for item in scan["needs_you"]}
         task_target = queue["answer"]["actions"][0]["target"]
         writer_id = queue["cron_failed"]["agent"]["id"]
 
-        self.assertEqual(plugin_api.resolve("task", task_target["ref"], task_target["board"]),
+        pin = next(a["pin_key"] for a in scan["agents"]["agents"] if a["id"] == writer_id)
+        self.assertEqual(plugin_api.resolve("task", task_target["ref"], task_target["board"], task_target["revision"]),
                          {"allowed": True, "found": True, "task_id": "t-answer", "board": "default"})
-        self.assertEqual(plugin_api.resolve("profile", writer_id), {"allowed": True, "found": True, "profile": "writer"})
+        self.assertEqual(plugin_api.resolve("profile", writer_id, revision=pin), {"allowed": True, "found": True, "profile": "writer"})
         self.assertEqual(plugin_api.resolve("task", "task:0000000000"), {"allowed": True, "found": False})
 
         self.configure(controls=False)
-        refused = plugin_api.resolve("task", task_target["ref"], task_target["board"])
+        refused = plugin_api.resolve("task", task_target["ref"], task_target["board"], task_target["revision"])
         self.assertFalse(refused["allowed"])
         self.assertNotIn("task_id", refused)
         self.assertFalse(plugin_api.overview_payload(plugin_api.scan_hermes())["controls"])

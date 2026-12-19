@@ -52,6 +52,8 @@ Olympus monitors scheduled jobs. To make changes, choose **Open Cron** in the da
 
 The dashboard can answer, retry, reclaim, reassign or assign Kanban work through Hermes. Each action asks for confirmation and records the result. Answering posts a comment and then moves the task to Ready. If the second step fails, check the task before posting again.
 
+Refresh Olympus after an upgrade. If a task or agent changes before confirmation, review it again. Hermes handles the final write separately. Keep controls off on shared boards where simultaneous edits could repeat work.
+
 For monitoring only, set these options in `$HERMES_HOME/config.yaml`. Keep the dashboard on localhost.
 
 ```yaml
@@ -61,7 +63,7 @@ dashboard:
     expose_local_labels: false
 ```
 
-Local labels are hidden by default. Enable them only on a private machine to see titles, questions, job names and model labels. See [Security and privacy](SECURITY.md).
+Local labels are hidden by default. Use unquoted YAML booleans. Enable them only on a private machine to see titles, questions, job names and model labels. See [Security and privacy](SECURITY.md).
 
 ## Optional alerts
 

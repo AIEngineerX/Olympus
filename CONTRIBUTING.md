@@ -161,7 +161,7 @@ Mounted at `/api/plugins/olympus/` behind the Hermes dashboard session token:
 | `GET /performance/day?day=YYYY-MM-DD&agent=` | The runs started on one UTC day, newest 200, for the fleet or one agent |
 | `GET /live` | Open runs active in the last ten minutes with their subagents, batch progress and the last minute of tool calls |
 | `GET /run?ref=` | One run, step by step |
-| `GET /resolve?kind=&ref=` | The id a control needs, looked up at click time; refused when controls are off |
+| `GET /resolve?kind=&ref=&revision=` | Recheck the task revision and explicit `board`, or the profile pin. Stale and unversioned requests receive no ID. Disabled controls refuse resolution. |
 | `POST /actions` | Record a control in the action log |
 | `POST /fixes?key=` / `DELETE /fixes?key=` | Start or stop tracking a finding you fixed |
 | `GET /open/session?ref=` | A session's Hermes chat link, or `null` if it is gone |

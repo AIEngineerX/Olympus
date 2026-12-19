@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import json
 from collections import Counter
+from contextlib import closing
 import hashlib
 import math
 import logging
@@ -127,25 +128,43 @@ LOG_ERROR_PATTERNS = [
 def active_config() -> Dict[str, Any]:
     try:
         from hermes_cli.config import load_config_readonly
-        cfg: Any = load_config_readonly() or {}
     except ImportError:
-        # Standalone loads (plugin unit tests) run without hermes_cli on
-        # sys.path; read the active HERMES_HOME config directly.
-        cfg = read_yaml(get_hermes_home() / "config.yaml")
-    return cfg if isinstance(cfg, dict) else {}
+        # The permissive metadata reader can salvage malformed YAML. It must
+        # never decide whether a dashboard write or disclosure is allowed.
+        try:
+            text = (get_hermes_home() / "config.yaml").read_text(encoding="utf-8-sig")
+        except FileNotFoundError:
+            return {}
+        if safe_load is None:
+            raise ValueError("YAML parser unavailable")
+        try:
+            cfg = safe_load(text)
+        except Exception:
+            raise ValueError("Invalid dashboard configuration") from None
+        if cfg is None:
+            return {}
+    else:
+        cfg = load_config_readonly()
+    # Hermes may return a dict containing defaults or a cached configuration
+    # after a read failure. Neither represents the operator's current intent.
+    if not isinstance(cfg, dict) or getattr(cfg, "read_error", None) is not None:
+        raise ValueError("Hermes configuration unavailable")
+    return cfg
 
 
 def olympus_settings() -> Dict[str, Any]:
     """The ``dashboard.olympus`` block of config.yaml (raises if unreadable)."""
-    dashboard_cfg = active_config().get("dashboard")
-    olympus_cfg = dashboard_cfg.get("olympus") if isinstance(dashboard_cfg, dict) else None
-    return olympus_cfg if isinstance(olympus_cfg, dict) else {}
+    dashboard_cfg = active_config().get("dashboard", {})
+    olympus_cfg = dashboard_cfg.get("olympus", {}) if isinstance(dashboard_cfg, dict) else None
+    if not isinstance(olympus_cfg, dict):
+        raise ValueError("Invalid dashboard.olympus settings")
+    return olympus_cfg
 
 
 def refresh_expose_local_labels() -> bool:
     global EXPOSE_LOCAL_LABELS
     try:
-        value = bool(olympus_settings().get("expose_local_labels", False))
+        value = olympus_settings().get("expose_local_labels") is True
     except Exception as exc:
         log_read_warning("expose_local_labels config read failed", exc)
         value = False
@@ -160,7 +179,7 @@ def controls_enabled() -> bool:
     config cannot be read.
     """
     try:
-        return _cfg_flag(olympus_settings().get("controls"), True)
+        return olympus_settings().get("controls", True) is True
     except Exception as exc:
         log_read_warning("controls config read failed", exc)
         return False
@@ -227,13 +246,13 @@ def read_text(path: Path, limit: int = 12000) -> str:
         return ""
 
 
-def read_json(path: Path) -> Any:
+def read_json(path: Path, *, on_error: Any = None) -> Any:
     try:
-        return json.loads(path.read_text(errors="replace"))
+        return json.loads(path.read_text(encoding="utf-8-sig"))
     except Exception as exc:
         if path.exists():
             log_read_warning(f"read_json failed for {path.name}", exc)
-        return None
+        return on_error
 
 
 def configured_platforms(home: Path) -> set[str]:
@@ -1040,6 +1059,7 @@ def kanban_board_db(slug: str) -> Path:
 def read_kanban_current(boards: List[Dict[str, Any]]) -> Optional[str]:
     # Resolve only against discovered boards. Never open a user-supplied DB path.
     known = {b["_slug"] for b in boards if b["_selectable"]}
+    uncertain = {b["_slug"] for b in boards if b.get("_uncertain")}
     pin = os.environ.get("HERMES_KANBAN_DB", "").strip()
     if pin:
         try:
@@ -1048,6 +1068,8 @@ def read_kanban_current(boards: List[Dict[str, Any]]) -> Optional[str]:
             return None
         return next((name for name in known if kanban_board_db(name) == pinned), None)
     override = os.environ.get("HERMES_KANBAN_BOARD", "").strip().lower()
+    if override in uncertain:
+        return None
     if override in known:
         return override
     try:
@@ -1055,6 +1077,8 @@ def read_kanban_current(boards: List[Dict[str, Any]]) -> Optional[str]:
     except FileNotFoundError:
         return "default"
     except (OSError, UnicodeError):
+        return None
+    if current in uncertain:
         return None
     return current if current in known else "default"
 
@@ -1069,25 +1093,33 @@ def discover_kanban_boards() -> List[Dict[str, Any]]:
         "description": "Default Kanban board",
         "db_exists": (root / "kanban.db").exists(),
     }]
+    unreadable = object()
     boards_root = root / "kanban" / "boards"
     if boards_root.exists():
         try:
             for p in sorted(boards_root.iterdir()):
                 if not p.is_dir() or p.name.startswith("_") or p.name == "default":
                     continue
-                meta = read_json(p / "board.json") or {}
+                metadata = p / "board.json"
+                has_metadata = metadata.is_file()
+                raw = read_json(metadata, on_error=unreadable) if has_metadata else None
+                # Hermes uses default metadata for valid non-object JSON.
+                meta = raw if isinstance(raw, dict) else {}
+                uncertain = raw is unreadable
                 public_slug = p.name if EXPOSE_LOCAL_LABELS else safe_id(p.name, "board")
                 boards.append({
                     "slug": public_slug,
                     "_slug": p.name,
                     "_selectable": bool(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", p.name))
-                    and (p / "board.json").is_file() and not meta.get("archived"),
+                    and has_metadata and not uncertain and not meta.get("archived"),
+                    "_uncertain": uncertain,
                     "name": public_label(meta.get("name") or p.name, public_slug, "board"),
                     "description": meta.get("description") if EXPOSE_LOCAL_LABELS else None,
                     "db_exists": (p / "kanban.db").exists(),
                 })
-        except Exception:
-            pass
+        except OSError as exc:
+            log_read_warning("Board discovery incomplete", exc)
+            boards[0]["_uncertain"] = True
     current = read_kanban_current(boards)
     for board in boards:
         board["is_current"] = str(board.get("_slug") or board.get("slug")) == current
@@ -1978,6 +2010,26 @@ def collect_gateways(profiles: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
+TASK_FIELDS = (
+    "id", "title", "status", "assignee", "priority", "created_at", "started_at", "completed_at",
+    "consecutive_failures", "last_failure_error", "worker_pid", "claim_expires",
+    "last_heartbeat_at", "current_run_id", "max_runtime_seconds", "session_id",
+    "goal_mode", "goal_max_turns", "workspace_kind", "tenant", "skills", "model_override",
+    "block_kind", "block_recurrences", "claim_lock",
+    # Execution inputs participate in the revision but stay out of the payload.
+    "body", "provider_override", "reasoning_effort", "completion_contract",
+    "workspace_path", "branch_name", "project_id", "workflow_template_id",
+    "current_step_key", "max_retries", "scheduled_until",
+)
+
+
+def task_revision(slug: str, row: sqlite3.Row, block_event: Any) -> str:
+    # Bind the confirmation to the board, owner, worker claim and question.
+    # A keyed digest keeps private row values out of the browser.
+    state = json.dumps([slug, list(row), block_event], default=str)
+    return hashlib.blake2s(state.encode(), key=_PIN_SALT, digest_size=16).hexdigest()
+
+
 def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
     profile_states = {str(p.get("name")): p.get("state") for p in profiles}
     profile_gateway = {str(p.get("name")): p.get("gateway_state") for p in profiles}
@@ -2034,14 +2086,7 @@ def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
             board["total"] = sum(board_counts.values())
             board["open"] = sum(board_counts.get(s, 0) for s in OPEN_KANBAN_STATUSES)
 
-            task_select = [
-                "id", "title", "status", "assignee", "priority", "created_at", "started_at", "completed_at",
-                "consecutive_failures", "last_failure_error", "worker_pid", "claim_expires",
-                "last_heartbeat_at", "current_run_id", "max_runtime_seconds", "session_id",
-                "goal_mode", "goal_max_turns", "workspace_kind", "tenant", "skills", "model_override",
-                "block_kind", "block_recurrences",
-            ]
-            task_select = [c for c in task_select if c in task_cols]
+            task_select = [c for c in TASK_FIELDS if c in task_cols]
             task_rows = []
             if task_select:
                 # Every open task is operational evidence (load, blocked,
@@ -2064,15 +2109,17 @@ def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
             # When each blocked task last blocked, and why (the agent's
             # question for needs_input): the task row has neither, the
             # latest "blocked" event in task_events does.
+            block_events: Dict[str, int] = {}
             blocked_at: Dict[str, Any] = {}
             block_reasons: Dict[str, Optional[str]] = {}
             event_cols = table_columns(con, "task_events")
             if {"task_id", "kind", "created_at"}.issubset(event_cols):
                 payload_col = "e.payload" if "payload" in event_cols else "NULL"
                 for r in con.execute(
-                    f"SELECT e.task_id, e.created_at AS at, {payload_col} AS payload FROM task_events e JOIN tasks t ON t.id = e.task_id "
+                    f"SELECT e.id, e.task_id, e.created_at AS at, {payload_col} AS payload FROM task_events e JOIN tasks t ON t.id = e.task_id "
                     "WHERE t.status = 'blocked' AND e.kind = 'blocked' ORDER BY e.created_at, e.id"
                 ):
+                    block_events[str(r["task_id"])] = r["id"]
                     blocked_at[str(r["task_id"])] = r["at"]
                     try:
                         payload = json.loads(r["payload"] or "{}")
@@ -2149,7 +2196,11 @@ def collect_kanban(profiles: List[Dict[str, Any]]) -> Dict[str, Any]:
                             forced_skills = [str(x) for x in parsed_skills if x]
                     except (TypeError, ValueError):
                         forced_skills = []
+                revision = None
+                if board["_selectable"] and status in OPEN_KANBAN_STATUSES:
+                    revision = task_revision(raw_slug, t, block_events.get(task_id))
                 tasks.append({
+                    "_revision": revision,
                     "_sort_ts": max(safe_float(row_value(t, c)) for c in ("completed_at", "last_heartbeat_at", "started_at", "created_at")),
                     "id": public_task_id,
                     "board": slug,
@@ -3550,10 +3601,17 @@ def gateway_start_command(raw_profile: str) -> str:
     return f"hermes -p {raw_profile} gateway start" if EXPOSE_LOCAL_LABELS else "hermes -p <profile> gateway start"
 
 
+def profile_pin(name: str) -> str:
+    return hashlib.blake2s(name.encode(), key=_PIN_SALT, digest_size=12).hexdigest()
+
+
 def task_actions(task: Dict[str, Any], who: str, now: float) -> List[Dict[str, Any]]:
     """The safe controls that fit a Kanban task in its current state."""
+    if not task.get("_revision"):
+        return []
     title = display_name(task["title"], task["id"], "Task")
-    target = {"kind": "task", "ref": task["id"], "board": task["board"], "status": task.get("status"), "name": title}
+    target = {"kind": "task", "ref": task["id"], "board": task["board"], "status": task.get("status"),
+              "name": title, "revision": task["_revision"]}
     status = task.get("status")
     if status == "blocked" and task.get("block_kind") == "needs_input":
         return [{**_action("answer", target, f"Post your answer as a comment on “{title}” and move the task back to Ready for {who}."),
@@ -4005,7 +4063,7 @@ def build_agents(
             "label": profile["label"],
             "avatar": agent_avatar(str(profile["label"])), "emblem": profile.get("_emblem"),
             # Anonymous profile numbers may change when a profile disappears.
-            "pin_key": hashlib.blake2s(raw.encode(), key=_PIN_SALT, digest_size=12).hexdigest(),
+            "pin_key": profile_pin(raw),
             "role": profile.get("role"),
             "role_state": profile.get("role_state"),
             "status": status,
@@ -5085,7 +5143,9 @@ def pantheon_load(scan: Dict[str, Any]) -> Dict[str, Any]:
             "matches": matches,
         })
     active = [b for b in boards if b["_selectable"] and b["db_exists"]]
-    complete = all(b.get("state") == "ok" and not b.get("error") for b in active)
+    complete = not any(b.get("_uncertain") for b in boards) and all(
+        b.get("state") == "ok" and not b.get("error") for b in active
+    )
     return {
         "available": True,
         "board": board["name"],
@@ -5766,46 +5826,62 @@ def run_detail(ref: str) -> Dict[str, Any]:
     return {"found": False} if detail is None else {"found": True, **detail}
 
 
-def resolve_ref(kind: str, ref: str, board: Optional[str] = None) -> Optional[Dict[str, str]]:
-    """Raw Hermes ids behind a public ref, read fresh from Hermes' stores."""
-    if kind == "task":
-        for found_board in discover_kanban_boards():
-            if board is not None and found_board["slug"] != board:
-                continue
-            con = _kanban_conn(kanban_board_db(str(found_board["_slug"])))
-            if con is None:
-                continue
-            try:
-                ids = [row["id"] for row in con.execute("SELECT id FROM tasks")]
-            except sqlite3.Error as exc:
-                log_read_warning("task resolve scan failed", exc)
-                continue
-            finally:
-                con.close()
-            for task_id in ids:
-                if (str(task_id) if EXPOSE_LOCAL_LABELS else safe_id(task_id, "task")) == ref:
-                    return {"task_id": str(task_id), "board": str(found_board["_slug"])}
+def resolve_ref(kind: str, ref: str, board: Optional[str], revision: Optional[str]) -> Optional[Dict[str, str]]:
+    """Resolve only the exact target shown when the operator opened the control."""
+    if not revision:
         return None
+    if kind == "task" and board:
+        boards = [b for b in discover_kanban_boards() if b["slug"] == board and b["_selectable"]]
+        if len(boards) != 1:
+            return None
+        slug = boards[0]["_slug"]
+        # An immutable snapshot can miss newer WAL entries. Require a live
+        # read-only transaction for the final lookup.
+        try:
+            uri = kanban_board_db(slug).resolve().as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True, timeout=1.5)) as con:
+                con.row_factory = sqlite3.Row
+                con.execute("BEGIN")
+                ids = [r["id"] for r in con.execute("SELECT id FROM tasks")
+                       if (str(r["id"]) if EXPOSE_LOCAL_LABELS else safe_id(r["id"], "task")) == ref]
+                if len(ids) != 1:
+                    return None
+                columns = table_columns(con, "tasks")
+                fields = ", ".join(c for c in TASK_FIELDS if c in columns)
+                row = con.execute(f"SELECT {fields} FROM tasks WHERE id = ?", (ids[0],)).fetchone()
+                if not row or row_value(row, "status") not in OPEN_KANBAN_STATUSES:
+                    return None
+                event = None
+                if row["status"] == "blocked" and table_columns(con, "task_events"):
+                    event = con.execute(
+                        "SELECT id FROM task_events WHERE task_id = ? AND kind = 'blocked' "
+                        "ORDER BY created_at DESC, id DESC LIMIT 1", (ids[0],)
+                    ).fetchone()
+                if task_revision(slug, row, event["id"] if event else None) == revision:
+                    return {"task_id": str(row["id"]), "board": slug}
+        except (sqlite3.Error, OSError) as exc:
+            log_read_warning("Task confirmation unavailable", exc)
     if kind == "profile":
-        profile = next((p for p in collect_profiles() if p["id"] == ref), None)
-        return {"profile": str(profile["name"])} if profile else None
+        matches = [p for p in collect_profiles() if p["id"] == ref]
+        if len(matches) == 1 and profile_pin(matches[0]["name"]) == revision:
+            return {"profile": matches[0]["name"]}
     return None
 
 
 @router.get("/resolve")
-def resolve(kind: str, ref: str, board: Optional[str] = None) -> Dict[str, Any]:
+def resolve(kind: str, ref: str, board: Optional[str] = None, revision: Optional[str] = None) -> Dict[str, Any]:
     """Raw ids for one confirmed control, looked up at click time.
 
     Only Kanban task and profile controls can be resolved.
     """
     refresh_expose_local_labels()
     if not controls_enabled():
-        return {"allowed": False, "reason": "Controls are off (dashboard.olympus.controls is false in config.yaml)."}
+        return {"allowed": False, "reason": "Controls are off. Check dashboard.olympus.controls and your Hermes configuration."}
     # Older tabs also use this endpoint. Hermes treats profile as a hint
     # and its trigger can force a paused job after a successful lookup.
     if kind == "cron":
         return {"allowed": False, "reason": "Cron is read-only in Olympus. Open Hermes Cron and verify the profile and job."}
-    found = resolve_ref(kind, ref, board)
+    found = resolve_ref(kind, ref, board, revision)
     return {"allowed": True, "found": found is not None, **(found or {})}
 
 

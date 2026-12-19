@@ -18,10 +18,20 @@ the public internet.
   exact ownership, job revision and allowed state atomically at execution.
   A separate lookup leaves a gap. See [release checks](RELEASE.md).
 - Kanban actions use Hermes' own HTTP endpoints through the dashboard SDK.
-  The operator confirms each action and Olympus records its outcome.
-- `dashboard.olympus.controls: false` in `config.yaml` turns every control off.
+  Olympus rechecks the board, task instructions, execution settings, owner, worker claim and
+  latest block event at confirmation. A stale tab without a revision must
+  refresh. Reassignment checks the profile identity behind the selection.
+  Answer posts a comment and checks the task again before requesting Ready.
+  Olympus records the outcome. Hermes 1.0.6 and 1.0.7 handle the final write
+  separately. Another operator can still change the task between the check
+  and the write. For shared boards that require atomic updates, leave
+  Olympus controls off until Hermes accepts a conditional write.
+- `dashboard.olympus.controls: false` in `config.yaml` turns off Kanban controls.
   `GET /resolve`, which turns a hashed ref into the id Hermes needs, then
-  refuses, and the controls fail closed if the config cannot be read.
+  refuses. A failed read reported by Hermes or malformed Olympus settings
+  also disables Kanban controls and hides local labels. Local fix tracking
+  remains available. Omit the controls setting for the normal default or use
+  an unquoted YAML boolean. Invalid control values disable Kanban writes.
 - Olympus' own routes write only to `$HERMES_HOME/plugin-data/olympus/`
   (`POST /actions` for the action log, `POST`/`DELETE /fixes` for fix tracking).
 - No credential reveal routes.
@@ -67,7 +77,7 @@ dashboard:
     expose_local_labels: true
 ```
 
-Only use this on a private machine. With this setting enabled, Olympus may show
+Use the YAML boolean `true` on a private machine. Strings such as `"false"` and `"off"` keep labels hidden. With this setting enabled, Olympus may show
 local session titles, task titles, cron names, and model/provider labels in the
 dashboard.
 
