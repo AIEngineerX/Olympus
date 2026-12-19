@@ -284,6 +284,8 @@
     return found;
   }
 
+  class AnswerPosted extends Error {}
+
   async function performAction(action, input) {
     const target = action.target;
     if (action.id === "fix") {
@@ -303,7 +305,7 @@
         await checkTask();
         return await SDK.fetchJSON(url + board, jsonRequest("PATCH", { status: "ready" }));
       } catch {
-        throw new Error("Your answer was posted. Check the task in Kanban before trying to move it to Ready.");
+        throw new AnswerPosted("Your answer was posted. Check the task in Kanban before trying to move it to Ready.");
       }
     }
     if (action.id === "retry") return SDK.fetchJSON(url + board, jsonRequest("PATCH", { status: "ready" }));
@@ -396,7 +398,7 @@
         })
         .catch((error) => {
           const reason = toErrorMessage(error);
-          setPhase("failed");
+          setPhase(error instanceof AnswerPosted ? "posted" : "failed");
           setMessage(reason);
           logAction(action, name, agentId || selected?.id, false, reason);
         });
@@ -431,8 +433,8 @@
           el("span", null, "The agent asked"),
           el("p", { className: "olympus-popover-question" }, action.question)
         ) : null,
-        el("p", null, action.effect),
-        action.id === "answer" ? el("textarea", {
+        phase === "posted" ? el("p", { role: "alert" }, message) : el("p", null, action.effect),
+        action.id === "answer" && phase !== "posted" ? el("textarea", {
           rows: 3,
           value: text,
           placeholder: "Your answer",
@@ -448,9 +450,9 @@
         ) : null,
         phase === "failed" ? el("p", { className: "olympus-popover-error", role: "alert" }, "Hermes said: " + message) : null,
         el("div", { className: "olympus-popover-actions" },
-          el("button", { type: "button", className: "olympus-button olympus-button-primary", disabled: blocked, onClick: confirm },
+          phase === "posted" ? null : el("button", { type: "button", className: "olympus-button olympus-button-primary", disabled: blocked, onClick: confirm },
             phase === "pending" ? "Working…" : phase === "failed" ? "Try again" : "Confirm"),
-          el("button", { type: "button", className: "olympus-button olympus-button-quiet", onClick: close }, "Cancel")
+          el("button", { type: "button", className: "olympus-button olympus-button-quiet", onClick: close }, phase === "posted" ? "Close" : "Cancel")
         )
       ) : null
     );

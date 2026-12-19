@@ -179,7 +179,7 @@ def controls_enabled() -> bool:
     config cannot be read.
     """
     try:
-        return _cfg_bool(olympus_settings().get("controls", True))
+        return olympus_settings().get("controls", True) is True
     except Exception as exc:
         log_read_warning("controls config read failed", exc)
         return False
@@ -246,13 +246,13 @@ def read_text(path: Path, limit: int = 12000) -> str:
         return ""
 
 
-def read_json(path: Path) -> Any:
+def read_json(path: Path, *, on_error: Any = None) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8-sig"))
     except Exception as exc:
         if path.exists():
             log_read_warning(f"read_json failed for {path.name}", exc)
-        return None
+        return on_error
 
 
 def configured_platforms(home: Path) -> set[str]:
@@ -1059,6 +1059,7 @@ def kanban_board_db(slug: str) -> Path:
 def read_kanban_current(boards: List[Dict[str, Any]]) -> Optional[str]:
     # Resolve only against discovered boards. Never open a user-supplied DB path.
     known = {b["_slug"] for b in boards if b["_selectable"]}
+    uncertain = {b["_slug"] for b in boards if b.get("_uncertain")}
     pin = os.environ.get("HERMES_KANBAN_DB", "").strip()
     if pin:
         try:
@@ -1067,6 +1068,8 @@ def read_kanban_current(boards: List[Dict[str, Any]]) -> Optional[str]:
             return None
         return next((name for name in known if kanban_board_db(name) == pinned), None)
     override = os.environ.get("HERMES_KANBAN_BOARD", "").strip().lower()
+    if override in uncertain:
+        return None
     if override in known:
         return override
     try:
@@ -1074,6 +1077,8 @@ def read_kanban_current(boards: List[Dict[str, Any]]) -> Optional[str]:
     except FileNotFoundError:
         return "default"
     except (OSError, UnicodeError):
+        return None
+    if current in uncertain:
         return None
     return current if current in known else "default"
 
@@ -1088,6 +1093,7 @@ def discover_kanban_boards() -> List[Dict[str, Any]]:
         "description": "Default Kanban board",
         "db_exists": (root / "kanban.db").exists(),
     }]
+    unreadable = object()
     boards_root = root / "kanban" / "boards"
     if boards_root.exists():
         try:
@@ -1096,10 +1102,10 @@ def discover_kanban_boards() -> List[Dict[str, Any]]:
                     continue
                 metadata = p / "board.json"
                 has_metadata = metadata.is_file()
-                raw = read_json(metadata) if has_metadata else None
+                raw = read_json(metadata, on_error=unreadable) if has_metadata else None
                 # Hermes uses default metadata for valid non-object JSON.
                 meta = raw if isinstance(raw, dict) else {}
-                uncertain = has_metadata and raw is None
+                uncertain = raw is unreadable
                 public_slug = p.name if EXPOSE_LOCAL_LABELS else safe_id(p.name, "board")
                 boards.append({
                     "slug": public_slug,
@@ -2010,6 +2016,10 @@ TASK_FIELDS = (
     "last_heartbeat_at", "current_run_id", "max_runtime_seconds", "session_id",
     "goal_mode", "goal_max_turns", "workspace_kind", "tenant", "skills", "model_override",
     "block_kind", "block_recurrences", "claim_lock",
+    # Execution inputs participate in the revision but stay out of the payload.
+    "body", "provider_override", "reasoning_effort", "completion_contract",
+    "workspace_path", "branch_name", "project_id", "workflow_template_id",
+    "current_step_key", "max_retries", "scheduled_until",
 )
 
 
@@ -5839,7 +5849,7 @@ def resolve_ref(kind: str, ref: str, board: Optional[str], revision: Optional[st
                 columns = table_columns(con, "tasks")
                 fields = ", ".join(c for c in TASK_FIELDS if c in columns)
                 row = con.execute(f"SELECT {fields} FROM tasks WHERE id = ?", (ids[0],)).fetchone()
-                if not row or row["status"] not in OPEN_KANBAN_STATUSES:
+                if not row or row_value(row, "status") not in OPEN_KANBAN_STATUSES:
                     return None
                 event = None
                 if row["status"] == "blocked" and table_columns(con, "task_events"):

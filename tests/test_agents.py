@@ -526,6 +526,27 @@ class AgentsTest(AgentsHome):
         (second / "board.json").write_text("{")
         self.assertIsNone(plugin_api.overview()["pantheon"]["host_running"])
 
+    def test_invalid_controls_cannot_authorize_writes(self):
+        for value in (-1, 2, "record", "allow", '"false"', "null"):
+            with self.subTest(value=value):
+                self.configure(controls=value)
+                self.assertFalse(plugin_api.resolve("profile", "profile:default")["allowed"])
+
+    def test_uncertain_active_board_never_switches_to_default(self):
+        second = self.home / "kanban" / "boards" / "second"
+        second.mkdir(parents=True)
+        with closing(sqlite3.connect(second / "kanban.db")) as con, con:
+            con.execute("CREATE TABLE tasks(id TEXT, status TEXT, assignee TEXT, created_at INTEGER)")
+        (self.home / "kanban" / "current").write_text("second")
+        for content, expected in (("null", 0), ("[1]", 0), ("{", None)):
+            (second / "board.json").write_text(content)
+            for override in ("", "second"):
+                with self.subTest(content=content, override=override):
+                    os.environ["HERMES_KANBAN_BOARD"] = override
+                    party = plugin_api.overview()["pantheon"]
+                    self.assertEqual(party["available"], expected is not None)
+                    self.assertEqual(party.get("running"), expected)
+
     def test_safety_retry_rejects_completed_card_and_old_tabs(self):
         with closing(sqlite3.connect(self.home / "kanban.db")) as con, con:
             con.execute("UPDATE tasks SET block_kind='capability' WHERE id='t-answer'")

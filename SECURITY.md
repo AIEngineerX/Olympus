@@ -18,7 +18,7 @@ the public internet.
   exact ownership, job revision and allowed state atomically at execution.
   A separate lookup leaves a gap. See [release checks](RELEASE.md).
 - Kanban actions use Hermes' own HTTP endpoints through the dashboard SDK.
-  Olympus rechecks the selected board, task state, owner, worker claim and
+  Olympus rechecks the board, task instructions, execution settings, owner, worker claim and
   latest block event at confirmation. A stale tab without a revision must
   refresh. Reassignment checks the profile identity behind the selection.
   Answer posts a comment and checks the task again before requesting Ready.
@@ -30,7 +30,8 @@ the public internet.
   `GET /resolve`, which turns a hashed ref into the id Hermes needs, then
   refuses. A failed read reported by Hermes or malformed Olympus settings
   also disables Kanban controls and hides local labels. Local fix tracking
-  remains available.
+  remains available. Omit the controls setting for the normal default or use
+  an unquoted YAML boolean. Invalid control values disable Kanban writes.
 - Olympus' own routes write only to `$HERMES_HOME/plugin-data/olympus/`
   (`POST /actions` for the action log, `POST`/`DELETE /fixes` for fix tracking).
 - No credential reveal routes.

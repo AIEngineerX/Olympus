@@ -1,5 +1,6 @@
 """Run against the pinned Hermes Kanban store in a fresh interpreter."""
 
+import json
 import os
 import sys
 import tempfile
@@ -28,8 +29,25 @@ class HermesKanbanContract(unittest.TestCase):
                     with self.subTest(completed=completed):
                         task = kanban_db.create_task(con, title="Review draft", assignee="default")
                         self.assertTrue(kanban_db.block_task(con, task, kind="capability", reason="Check tools"))
-                        item, = [i for i in olympus.overview()["needs_you"] if i["kind"] == "blocked"]
-                        target = next(a["target"] for a in item["actions"] if a["id"] == "retry")
+                        def current_retry():
+                            overview = olympus.overview()
+                            self.assertNotIn("private draft instructions", json.dumps(overview))
+                            item, = [i for i in overview["needs_you"] if i["kind"] == "blocked"]
+                            return next(a["target"] for a in item["actions"] if a["id"] == "retry")
+
+                        target = current_retry()
+                        if not completed:
+                            for change, options in (
+                                (kanban_db.edit_task, {"body": "private draft instructions"}),
+                                (kanban_db.set_reasoning_effort, {"effort": "high"}),
+                                (kanban_db.set_model_override, {"model": "test", "provider": "first"}),
+                                (kanban_db.set_model_override, {"model": "test", "provider": "second"}),
+                            ):
+                                with self.subTest(edit=options):
+                                    self.assertTrue(change(con, task, **options))
+                                    stale = olympus.resolve("task", target["ref"], target["board"], target["revision"])
+                                    self.assertFalse(stale["found"])
+                                target = current_retry()
                         if completed:
                             self.assertTrue(kanban_db.complete_task(con, task, result="Finished", fire_lifecycle_hook=False))
                         found = olympus.resolve("task", target["ref"], target["board"], target["revision"])
