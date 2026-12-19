@@ -37,6 +37,20 @@ fix tracking. Spend and backlog triage follow. The plugin never changes
 scheduled jobs. A newer, confirmed successful run can show a short recovery
 notice. That message describes execution and makes no claim of delivery.
 
+## Pantheon
+
+Select an owner in the [party view](../../screenshots/party.png). The page
+keeps party membership in memory. The overview supplies current board and
+host limits, profile usage and skill matches. Portraits use the authenticated
+`/pantheon-art` route. [Preview handoff](../../screenshots/handoff.png)
+compares eligible ready tasks without assigning or starting them. Check
+[what a match means](../../PANTHEON.md#what-the-prototype-can-decide).
+
+In a disposable home, fill the host while a reserve is idle. Confirm the
+shared limit takes precedence. Change the owner while a preview is open,
+refresh and verify the old comparison disappears. Check both themes,
+private labels and keyboard navigation. Confirm no card changed on preview.
+
 ## Cron safety
 
 Keep cron changes in Hermes Cron. Restoring controls requires host-side

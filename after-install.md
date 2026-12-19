@@ -11,6 +11,11 @@
    Start with **Needs you**. **Open Routines** uses the active profile, so
    check the profile before changing a job.
 
+   For queued work, open **Pantheon** and select the owner. Compare profile
+   slots with board and host limits. **Preview handoff** appears for ready
+   tasks with comparable skill requirements. It never moves work. Party
+   membership lasts for this session.
+
 3. For the complete roster and inspector, run `hermes dashboard` and open
    **Olympus**. The default address is `http://127.0.0.1:9119/olympus`.
    Restart the dashboard if the tab or data is missing after enabling.

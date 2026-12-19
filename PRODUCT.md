@@ -52,15 +52,19 @@ Hermes avatars and original mythological artwork after reviewing the early icons
 
 ## Release progress
 
-18 December 2026 · **Olympus 2.2.0** · [Release gates](RELEASE.md)
+18 December 2026 · **2.3.0 candidate** · [Release gates](RELEASE.md)
+
+[2.2.0](https://github.com/AIEngineerX/Olympus/releases/tag/v2.2.0) is published.
+[PR #9](https://github.com/AIEngineerX/Olympus/pull/9) added Pantheon.
+[PR #10](https://github.com/AIEngineerX/Olympus/pull/10) covers control safety and board visibility.
 
 | Phase | In this candidate | Still open |
 | --- | --- | --- |
 | 0 · Validate the need | Isolated installations and native Windows Desktop checks | Compare with Hermes Inbox and Webapp. No independent operator has validated usefulness on their own fleet. |
 | 1 · Diagnose scheduled work | Execution and delivery failures, a recovery notice, light and dark layouts, reduced motion and a narrower phone queue | Older or incomplete ledgers can omit attempts. A successful rerun cannot prove the original message arrived. |
-| 2 · Act safely | Confirmed Kanban actions and read-only job monitoring | Verify changed claims, partial answers and audit failures. Cron writes require an atomic host check of profile, revision and state. |
-| 3 · Understand workers | Real gateway checks, recent activity and stall warnings | Separate capacity waits from worker loss. Reconcile finished tasks with sessions that remain open. |
-| 4 · Route decisions | Approvals stay in Hermes | Require verified cross-profile routing, permission checks and settlement before considering a handoff. |
+| 2 · Act safely | Recheck the task and profile at confirmation. Show partial answers. Keep jobs read-only. | Test audit failures. Hermes can still accept a concurrent edit between the last check and the write. Cron changes need an atomic host check. |
+| 3 · Understand workers | Recent activity, stall warnings and shared limits in Pantheon | A free slot cannot establish worker health. Reconcile finished tasks with sessions that remain open. |
+| 4 · Route decisions | Read-only comparison of party members, slots and required skill folders | Run the [operator trial](PANTHEON.md#operator-trial-before-release). Verify permissions, dispatch and outcomes before live handoffs. |
 
 Prioritize independent validation before adding controls. Compare time to
 identify the responsible profile and choose the right action, including
