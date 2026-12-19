@@ -8,6 +8,9 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Choose one of six mythological portraits in Pantheon or the dashboard
+  inspector, keep the Hermes avatar or return to automatic artwork.
+  Visible profiles use Hermes display names and distinguish duplicates.
 - Pantheon in Hermes Desktop compares seven-day run outcomes, profile
   slots and shared board and host limits. Choose a party for the session.
 - Preview a handoff for a ready task with explicit skill requirements.
@@ -21,6 +24,9 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Keep saved portraits and new action and fix history with their owner when
+  profiles change order. Reject stale portrait edits and close an inspector
+  whose anonymous number now refers to someone else.
 - Check claim expiry again at confirmation. A recent heartbeat or an
   expired claim inside the grace period no longer triggers a stall alarm.
 - Read the board after a Kanban action. Show Review after reclaim when

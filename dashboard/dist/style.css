@@ -324,6 +324,37 @@
 .olympus-portrait[data-portrait="6"] { background-position: 66.667% 100%; background-color: #086b36; }
 .olympus-portrait[data-portrait="7"] { background-position: 100% 100%; background-color: #00696b; }
 
+.olympus-portrait[data-myth] {
+  background: #f6eddd url("./pantheon.webp") no-repeat;
+  background-size: 300% 200%;
+  background-blend-mode: multiply;
+  outline: 1px solid #9d773a;
+  outline-offset: -1px;
+}
+.olympus-portrait[data-myth="apollo"] { background-position: 50% 0; }
+.olympus-portrait[data-myth="athena"] { background-position: 100% 0; }
+.olympus-portrait[data-myth="atlas"] { background-position: 0 100%; }
+.olympus-portrait[data-myth="clio"] { background-position: 50% 100%; }
+.olympus-portrait[data-myth="iris"] { background-position: 100% 100%; }
+.olympus-customize { margin-block: 8px; }
+.olympus-customize > button { min-height: 44px; }
+.olympus-choices { padding-block: 8px; font-size: 13px; }
+.olympus-myths { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.olympus-defaults { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.olympus-choices button {
+  display: flex; justify-content: center; align-items: center; gap: 6px; min-height: 44px;
+  padding: 8px 4px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+}
+.olympus-myths button { flex-direction: column; }
+.olympus-myths .olympus-portrait { width: 48px; height: 48px; }
+.olympus-choices button:hover { background: color-mix(in srgb,currentColor 5%,transparent); }
+.olympus-choices button[aria-pressed="true"] {
+  background: color-mix(in srgb,currentColor 9%,transparent);
+  box-shadow: inset 0 -2px currentColor;
+}
+.olympus-choices button:focus-visible { outline: 2px solid currentColor; }
+.olympus-choices button:disabled { opacity: .6; }
+
 .olympus-avatar-large {
   width: 40px;
   height: 40px;

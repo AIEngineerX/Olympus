@@ -210,6 +210,86 @@ class GatewayAgentsTest(AgentsHome):
 
 
 class AgentsTest(AgentsHome):
+    def test_identity_survives_roster_edits_and_rename(self):
+        self.configure(expose_local_labels=True, controls=False)
+        def roster():
+            return {a["id"]: a for a in plugin_api.overview()["agents"]["agents"]}
+        coder = roster()["profile:coder"]
+        other = self.home / "profiles" / "analyst"
+        other.mkdir()
+        (other / "config.yaml").write_bytes(MODEL_CONFIG)
+        self.assertEqual(roster()["profile:coder"]["emblem"], coder["emblem"])
+        self.assertEqual(roster()["profile:coder"]["portrait"], coder["portrait"])
+        self.assertTrue(plugin_api.set_portrait(coder["pin_key"], "iris", "auto")["saved"])
+        self.assertFalse(plugin_api.set_portrait(coder["pin_key"], "atlas", "auto")["saved"])
+        self.assertFalse(plugin_api.set_portrait(coder["pin_key"], "../other", "iris")["saved"])
+        scout = self.home / "profiles" / "scout"
+        (self.home / "profiles" / "coder").rename(scout)
+        (scout / "profile.yaml").write_bytes(b"display_name: North Star\nprevious_names: [coder]\n")
+        old = self.home / "profiles" / "coder"
+        old.mkdir()
+        (old / "config.yaml").write_bytes(MODEL_CONFIG)
+        agents = roster()
+        self.assertEqual(agents["profile:scout"]["label"], "North Star")
+        self.assertEqual(agents["profile:scout"]["portrait_choice"], "iris")
+        self.assertEqual(agents["profile:coder"]["portrait_choice"], "auto")
+        self.assertFalse(plugin_api.set_portrait(coder["pin_key"], "clio", "auto")["saved"])
+        self.assertEqual(plugin_api.agent("profile:scout")["agent"]["portrait"], "iris")
+        self.assertEqual(next(a for a in plugin_api.performance()["agents"] if a["id"] == "profile:scout")["portrait"], "iris")
+        live = plugin_api.live()
+        self.assertEqual(next(a for a in live["idle"] + [l["agent"] for l in live["lanes"]]
+                              if a["id"] == "profile:scout")["portrait"], "iris")
+        pin = agents["profile:scout"]["pin_key"]
+        self.configure(expose_local_labels=False)
+        hidden = roster()
+        self.assertNotIn("North Star", json.dumps(hidden))
+        self.assertFalse(any("portrait_choice" in a or "portrait" in a for a in hidden.values()))
+        self.assertFalse(plugin_api.set_portrait(pin, "atlas", "iris")["saved"])
+        self.configure(expose_local_labels=True)
+        self.assertEqual(roster()["profile:scout"]["portrait"], "iris")
+        self.assertTrue(plugin_api.set_portrait(pin, "native", "iris")["saved"])
+        self.assertEqual(roster()["profile:scout"]["portrait"], "native")
+        self.assertTrue(plugin_api.set_portrait(pin, "auto", "native")["saved"])
+        self.assertEqual(roster()["profile:scout"]["portrait_choice"], "auto")
+
+    def test_display_name_collisions_keep_distinct_targets(self):
+        self.configure(expose_local_labels=True)
+        for name in ("coder", "writer"):
+            (self.home / "profiles" / name / "profile.yaml").write_text("display_name: Scout")
+        rows = plugin_api.overview()["agents"]["agents"]
+        self.assertEqual(sorted(a["label"] for a in rows if a["label"].startswith("Scout")),
+                         ["Scout (coder)", "Scout (writer)"])
+
+    def test_recreated_profile_does_not_inherit_choice_or_accept_stale_save(self):
+        self.configure(expose_local_labels=True)
+        with tempfile.TemporaryDirectory(dir=self.home / "profiles", prefix="scout") as folder:
+            path = Path(folder)
+            ref = "profile:" + path.name
+            pin = plugin_api.agent(ref)["agent"]["pin_key"]
+            self.assertTrue(plugin_api.set_portrait(pin, "clio", "auto")["saved"])
+        path.mkdir()
+        replacement = plugin_api.agent(ref)["agent"]
+        self.assertEqual(replacement["portrait_choice"], "auto")
+        self.assertNotEqual(replacement["pin_key"], pin)
+        self.assertFalse(plugin_api.set_portrait(pin, "iris", "auto")["saved"])
+
+    def test_private_action_history_does_not_follow_reused_number(self):
+        def first():
+            return next(a for a in plugin_api.overview()["agents"]["agents"] if a["id"] == "profile:profile_1")
+        owner = first()
+        with closing(plugin_api.history_db()) as con:
+            plugin_api.mark_fix(con, {"key": "old", "title": "Tracked", "kind": "test"}, agent=owner["id"])
+        plugin_api.log_action("retry", "task", "task:123", "Task", True, agent=owner["id"], owner_pin=owner["pin_key"])
+        self.assertTrue(any(e["kind"] == "action" for e in plugin_api.agent(owner["id"])["timeline"]))
+        other = self.home / "profiles" / "analyst"
+        other.mkdir()
+        (other / "config.yaml").write_bytes(MODEL_CONFIG)
+        self.assertNotEqual(first()["pin_key"], owner["pin_key"])
+        self.assertFalse(plugin_api.agent(first()["id"])["fixes"])
+        self.assertIsNone(plugin_api.overview()["fixes"][0]["agent"])
+        self.assertFalse(any(e["kind"] == "action" for e in plugin_api.agent(first()["id"])["timeline"]))
+        self.assertTrue(any(e["kind"] == "action" for e in plugin_api.agent("profile:profile_2")["timeline"]))
+
     def test_party_counts_only_this_board_and_keeps_hidden_profiles_private(self):
         other = self.home / "kanban" / "boards" / "second"
         other.mkdir(parents=True)

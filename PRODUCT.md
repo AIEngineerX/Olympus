@@ -50,6 +50,13 @@ Hermes avatars and original mythological artwork after reviewing the early icons
 4. Pending. Before expanding controls, compare time and wrong-agent decisions against
    Hermes Inbox with willing operators on their own data.
 
+## Profile recognition
+
+Operators can keep their Hermes naming conventions and choose a portrait in
+Olympus. Verify that inserting an earlier profile, renaming an agent or hiding
+labels never gives another agent its saved artwork or recent interventions.
+A portrait is a recognition aid. Only Hermes data informs a handoff.
+
 ## Release progress
 
 18 December 2026 · **2.3.0 candidate** · [Release gates](RELEASE.md)

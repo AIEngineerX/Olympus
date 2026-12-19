@@ -12,6 +12,7 @@ import os
 import re
 import sqlite3
 import statistics
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -994,7 +995,7 @@ def read_yaml(path: Path) -> Dict[str, Any]:
     if not path.exists():
         return {}
     try:
-        text = path.read_text(errors="replace")
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
     except Exception:
         return {}
     if safe_load is None:
@@ -1603,13 +1604,14 @@ def profile_stores(profiles: Optional[List[Dict[str, Any]]]) -> List[tuple[str, 
     return stores or [(active_profile_name(), get_hermes_home())]
 
 
-def profile_role(home: Path) -> Dict[str, Any]:
+def profile_role(home: Path, meta: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Role from Hermes' profile.yaml (what the Kanban decomposer routes by).
 
     The description is the operator's own text, so like other labels it is
     returned only when local labels are enabled; its state always is.
     """
-    meta = read_yaml(home / "profile.yaml")
+    if meta is None:
+        meta = read_yaml(home / "profile.yaml")
     description = str(meta.get("description") or "").strip()
     if not description:
         state = "missing"
@@ -1617,13 +1619,76 @@ def profile_role(home: Path) -> Dict[str, Any]:
         state = "auto"
     else:
         state = "described"
-    return {"role_state": state, "role": redact_text(description, 200) if EXPOSE_LOCAL_LABELS and description else None}
+    role = {"role_state": state, "role": redact_text(description, 200) if EXPOSE_LOCAL_LABELS and description else None}
+    display = meta.get("display_name")
+    if EXPOSE_LOCAL_LABELS and isinstance(display, str) and display.strip():
+        role["_display"] = redact_text(display.strip(), 64)
+    return role
+
+
+PORTRAITS = ("hermes", "apollo", "athena", "atlas", "clio", "iris")
+
+
+def _directory_generation(home: Path) -> Optional[int]:
+    # Linux's FS_IOC_GETVERSION returns the inode generation on ext4.
+    # Use the asm-generic ioctl encoding only on known compatible ABIs.
+    if sys.platform != "linux" or os.uname().machine not in ("x86_64", "aarch64", "i686", "armv7l", "riscv64"):
+        return None
+    import fcntl
+    import struct
+    getversion = 0x80007601 | (struct.calcsize("l") << 16)
+    try:
+        fd = os.open(home, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            return struct.unpack_from("I", fcntl.ioctl(fd, getversion, bytes(8)))[0] or None
+        finally:
+            os.close(fd)
+    except OSError:
+        return None  # Some filesystems, including overlay mounts, lack generations.
+
+
+def _local_identity(name: str, home: Path, meta: Optional[Dict[str, Any]] = None) -> Optional[str]:
+    # Hermes moves the directory on rename. Never send filesystem identifiers to a client.
+    try:
+        info = home.stat()
+    except OSError:
+        return None
+    if not info.st_ino or home.is_symlink():
+        return None
+    birth = getattr(info, "st_birthtime_ns", getattr(info, "st_birthtime", None))
+    if birth is None and os.name == "nt":
+        birth = info.st_ctime_ns
+    if birth is None:
+        birth = _directory_generation(home)
+    if birth is None:
+        # Linux can recycle a directory number immediately. Hermes appends prior
+        # profile names on rename, so the first name survives subsequent moves.
+        if meta is None:
+            meta = read_yaml(home / "profile.yaml")
+        previous = as_list(meta.get("previous_names"))
+        birth = previous[0] if previous and isinstance(previous[0], str) and PROFILE_ID_RE.fullmatch(previous[0]) else name
+    return hashlib.sha256(f"{info.st_dev}:{info.st_ino}:{birth}".encode()).hexdigest()
+
+
+def _portrait_preferences() -> Dict[str, str]:
+    try:
+        path = olympus_data_dir() / HISTORY_DB
+        if not path.exists():
+            return {}
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as con:
+            if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='portraits'").fetchone():
+                return {}
+            return dict(con.execute("SELECT identity, choice FROM portraits"))
+    except (sqlite3.Error, OSError) as exc:
+        log_read_warning("Portrait preferences unavailable", exc)
+        return {}
 
 
 def collect_profiles() -> List[Dict[str, Any]]:
     base = get_hermes_home().resolve()
     profiles: List[Dict[str, Any]] = []
     homes = profile_homes()
+    choices = _portrait_preferences() if EXPOSE_LOCAL_LABELS else {}
     root_gateway = gateway_process_state(homes[0][1])
     multiplexed = multiplexed_profile_names(homes[0][1], root_gateway)
 
@@ -1661,6 +1726,19 @@ def collect_profiles() -> List[Dict[str, Any]]:
         profile_number = len(profiles)
         public_name = name if (EXPOSE_LOCAL_LABELS or name == "default") else f"profile_{profile_number}"
         label = "Default" if name == "default" else (name.capitalize() if EXPOSE_LOCAL_LABELS else f"Profile {profile_number}")
+        meta = read_yaml(home / "profile.yaml")
+        identity = _local_identity(name, home, meta)
+        appearance = {}
+        role = profile_role(home, meta)
+        if EXPOSE_LOCAL_LABELS:
+            label = role.pop("_display", label)
+            slot = int((identity or hashlib.sha256(name.encode()).hexdigest())[:12], 16)
+            profile_number = 0 if name == "default" else 1 + slot % 7
+            choice = choices.get(identity, "auto")
+            automatic = "hermes" if name == "default" else name if name in PORTRAITS else PORTRAITS[slot % len(PORTRAITS)]
+            appearance["portrait"] = choice if choice in (*PORTRAITS, "native") else automatic
+            if identity:
+                appearance["portrait_choice"] = choice
         profiles.append({
             "id": f"profile:{public_name}",
             "kind": "profile",
@@ -1680,8 +1758,14 @@ def collect_profiles() -> List[Dict[str, Any]]:
             "gateway_state": gstate,
             "gateway_mode": gateway_mode,
             "dashboard_home": home.resolve() == base,
-            **profile_role(home),
+            "_identity": identity,
+            "_appearance": appearance,
+            **role,
         })
+    labels = Counter(p["label"].casefold() for p in profiles)
+    for profile in profiles:
+        if EXPOSE_LOCAL_LABELS and labels[profile["label"].casefold()] > 1:
+            profile["label"] += f" ({profile['name']})"
     return profiles
 
 
@@ -3605,8 +3689,16 @@ def gateway_start_command(raw_profile: str) -> str:
     return f"hermes -p {raw_profile} gateway start" if EXPOSE_LOCAL_LABELS else "hermes -p <profile> gateway start"
 
 
-def profile_pin(name: str) -> str:
-    return hashlib.blake2s(name.encode(), key=_PIN_SALT, digest_size=12).hexdigest()
+def profile_pin(name: str, identity: Optional[str] = None) -> str:
+    return hashlib.blake2s(f"{name}:{identity}".encode(), key=_PIN_SALT, digest_size=12).hexdigest()
+
+
+def _profile_image(profile: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        **agent_ref(profile), "avatar": agent_avatar(str(profile["label"])),
+        "emblem": profile.get("_emblem"), "pin_key": profile_pin(profile["name"], profile.get("_identity")),
+        **profile.get("_appearance", {}),
+    }
 
 
 def task_actions(task: Dict[str, Any], who: str, now: float) -> List[Dict[str, Any]]:
@@ -4080,11 +4172,7 @@ def build_agents(
         live = bool(live_sessions or working)
         status = agent_status({item["kind"] for item in own_items}, live)
         rows.append({
-            "id": profile["id"],
-            "label": profile["label"],
-            "avatar": agent_avatar(str(profile["label"])), "emblem": profile.get("_emblem"),
-            # Anonymous profile numbers may change when a profile disappears.
-            "pin_key": profile_pin(raw),
+            **_profile_image(profile),
             "role": profile.get("role"),
             "role_state": profile.get("role_state"),
             "status": status,
@@ -4724,7 +4812,7 @@ def build_performance(profiles: List[Dict[str, Any]], days: int, now: Optional[f
         summary = summarize_runs(runs, tools, day_list)
         previous = window_summary(previous_runs)
         agents.append({
-            "id": profile["id"], "label": profile["label"], "avatar": agent_avatar(str(profile["label"])), "emblem": profile.get("_emblem"),
+            **_profile_image(profile),
             **summary, "previous": previous, "trend": trend_between(summary, previous),
         })
     fleet = summarize_runs(all_runs, all_tools, day_list)
@@ -4762,7 +4850,7 @@ def build_day_runs(profiles: List[Dict[str, Any]], day: str, agent: Optional[str
     for profile in profiles:
         if agent is not None and profile["id"] != agent:
             continue
-        who = {"id": profile["id"], "label": profile["label"], "avatar": agent_avatar(str(profile["label"])), "emblem": profile.get("_emblem")}
+        who = _profile_image(profile)
         for run in _store_runs(Path(str(profile["_path"])) / "state.db", since, until=until):
             if not run["subagent"] and not run["rotated"]:
                 runs.append({**run, "_agent": who})
@@ -4886,6 +4974,10 @@ def history_db() -> sqlite3.Connection:
             baseline INTEGER,
             marked_at REAL NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS portraits (
+            identity TEXT PRIMARY KEY,
+            choice TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS actions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             at REAL NOT NULL,
@@ -4990,12 +5082,24 @@ def mark_fix(con: sqlite3.Connection, item: Dict[str, Any], now: Optional[float]
     con.commit()
 
 
-def build_fix_tracking(con: sqlite3.Connection, tuning: Dict[str, Any], now: Optional[float] = None) -> List[Dict[str, Any]]:
+def _legacy_owner(ref: Optional[str]) -> Optional[str]:
+    # A numbered alias alone cannot prove who owned an older entry.
+    return None if re.fullmatch(r"profile:profile_\d+", ref or "") else ref
+
+
+def build_fix_tracking(con: sqlite3.Connection, tuning: Dict[str, Any], now: Optional[float] = None,
+                       profiles: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """Compare each finding the operator marked fixed with the current scan."""
     now = time.time() if now is None else now
     current = {item.get("key"): item for item in as_list((tuning.get("agent_hq") or {}).get("recommendations"))}
     out: List[Dict[str, Any]] = []
+    owners = {"owner:" + p["_identity"]: p["id"] for p in profiles or [] if p.get("_identity")}
     for row in con.execute("SELECT * FROM fixes ORDER BY marked_at DESC"):
+        owner = _legacy_owner(row["agent"])
+        if owner and owner.startswith("owner:"):
+            owner = owners.get(owner)
+        elif not EXPOSE_LOCAL_LABELS and owner != "profile:default":
+            owner = None
         item = current.get(row["key"])
         baseline = row["baseline"]
         now_count = item.get("count") if item else 0
@@ -5018,7 +5122,7 @@ def build_fix_tracking(con: sqlite3.Connection, tuning: Dict[str, Any], now: Opt
             "verdict": verdict,
             "marked_at": ts_to_iso(row["marked_at"]),
             "days_tracked": int((now - float(row["marked_at"])) // 86400),
-            "agent": row["agent"],
+            "agent": owner,
         })
     return out
 
@@ -5187,7 +5291,7 @@ def overview_payload(scan: Dict[str, Any]) -> Dict[str, Any]:
     con = history_db()
     try:
         record_snapshot(con, snapshot_values(scan))
-        fixes = build_fix_tracking(con, scan["tuning"])
+        fixes = build_fix_tracking(con, scan["tuning"], profiles=scan["profiles"])
     finally:
         con.close()
     return {
@@ -5363,6 +5467,26 @@ def artwork() -> Dict[str, str]:
     return {"webp": base64.b64encode(art.read_bytes()).decode("ascii")}
 
 
+@router.post("/portrait")
+def set_portrait(pin: str, choice: str, expected: str) -> Dict[str, Any]:
+    if not refresh_expose_local_labels() or choice not in (*PORTRAITS, "native", "auto"):
+        return {"saved": False}
+    key = _owner_key(pin)
+    if not key:
+        return {"saved": False}
+    with closing(history_db()) as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT choice FROM portraits WHERE identity=?", (key,)).fetchone()
+        if (row["choice"] if row else "auto") != expected:
+            return {"saved": False}
+        if choice == "auto":
+            con.execute("DELETE FROM portraits WHERE identity=?", (key,))
+        else:
+            con.execute("INSERT OR REPLACE INTO portraits VALUES (?, ?)", (key, choice))
+        con.commit()
+    return {"saved": True}
+
+
 @router.get("/pantheon-art")
 def pantheon_art() -> Dict[str, str]:
     art = Path(__file__).parent / "dist" / "pantheon.webp"
@@ -5393,8 +5517,10 @@ def track_fix(key: str) -> Dict[str, Any]:
     queued = next((q for q in scan["needs_you"] if q["key"] == key), None)
     con = history_db()
     try:
-        mark_fix(con, item, agent=queued["agent"]["id"] if queued and queued["agent"] else None)
-        fixes = build_fix_tracking(con, scan["tuning"])
+        ref = queued["agent"]["id"] if queued and queued["agent"] else None
+        owner = next((p.get("_identity") for p in scan["profiles"] if p["id"] == ref), None)
+        mark_fix(con, item, agent="owner:" + owner if owner else None)
+        fixes = build_fix_tracking(con, scan["tuning"], profiles=scan["profiles"])
     finally:
         con.close()
     return {"tracked": True, "fixes": fixes}
@@ -5418,8 +5544,11 @@ def agent(ref: str) -> Dict[str, Any]:
     scan = scan_hermes()
     con = history_db()
     try:
-        actions = read_actions(con, ref)
-        fixes = build_fix_tracking(con, scan["tuning"])
+        actions = read_actions(con, ref) if _legacy_owner(ref) else []
+        key = next((p["_identity"] for p in scan["profiles"] if p["id"] == ref), None)
+        if key:
+            actions += read_actions(con, "owner:" + key)
+        fixes = build_fix_tracking(con, scan["tuning"], profiles=scan["profiles"])
     finally:
         con.close()
     detail = build_agent_detail(scan, ref, actions, fixes)
@@ -5775,7 +5904,7 @@ def build_live(profiles: List[Dict[str, Any]], now: Optional[float] = None) -> D
     for profile in profiles:
         home = Path(str(profile["_path"]))
         store = _store_live(home / "state.db", now)
-        agent = {"id": profile["id"], "label": profile["label"], "avatar": agent_avatar(str(profile["label"])), "emblem": profile.get("_emblem")}
+        agent = _profile_image(profile)
         if not store["runs"]:
             idle.append(agent)
             continue
@@ -5896,7 +6025,7 @@ def resolve_ref(kind: str, ref: str, board: Optional[str], revision: Optional[st
                 return {"task_id": str(row["id"]), "board": slug}
     if kind == "profile":
         matches = [p for p in collect_profiles() if p["id"] == ref]
-        if len(matches) == 1 and profile_pin(matches[0]["name"]) == revision:
+        if len(matches) == 1 and profile_pin(matches[0]["name"], matches[0]["_identity"]) == revision:
             return {"profile": matches[0]["name"]}
     return None
 
@@ -5918,6 +6047,17 @@ def resolve(kind: str, ref: str, board: Optional[str] = None, revision: Optional
     return {"allowed": True, "found": found is not None, **(found or {})}
 
 
+def _owner_key(pin: str) -> Optional[str]:
+    matches = [key for name, home in profile_homes()
+               if (key := _local_identity(name, home)) and profile_pin(name, key) == pin]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _owner_matches(owner: Optional[str], pin: str) -> bool:
+    identity = next((_local_identity(name, home) for name, home in profile_homes() if name == owner), None)
+    return bool(owner) and profile_pin(owner, identity) == pin
+
+
 def _action_outcome(action: str, board: str, ref: str, destination: Optional[str]) -> Tuple[str, bool]:
     refresh_expose_local_labels()
     snapshot = _task_snapshot(board, ref)
@@ -5934,7 +6074,7 @@ def _action_outcome(action: str, board: str, ref: str, destination: Optional[str
         if not destination:
             result = "Owner unverified"
             check_board = True
-        elif profile_pin(str(row_value(row, "assignee") or "")) != destination:
+        elif not _owner_matches(row_value(row, "assignee"), destination):
             result = "Different owner"
             check_board = True
     phase = "Still blocked" if status == "blocked" and action in ("answer", "retry", "reassign") else status.title()
@@ -5944,11 +6084,17 @@ def _action_outcome(action: str, board: str, ref: str, destination: Optional[str
 @router.post("/actions")
 def log_action(action: str, kind: str, ref: str, label: str, ok: bool,
                agent: Optional[str] = None, detail: Optional[str] = None,
-               board: Optional[str] = None, destination: Optional[str] = None) -> Dict[str, Any]:
+               board: Optional[str] = None, destination: Optional[str] = None,
+               owner_pin: Optional[str] = None) -> Dict[str, Any]:
     """Report the observed state independently of the history write."""
     if kind != "task" or action not in ("answer", "retry", "reclaim", "reassign", "assign"):
         return {"recorded": False, "reason": "not an Olympus control"}
     result: Dict[str, Any] = {"recorded": False}
+    if owner_pin:
+        key = _owner_key(owner_pin)
+        if not key:
+            return result
+        agent = "owner:" + key
     if ok and board:
         detail, result["check_board"] = _action_outcome(action, board, ref, destination)
         result["outcome"] = detail

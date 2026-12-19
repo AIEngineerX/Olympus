@@ -193,8 +193,55 @@
     return 1 + index % 7;
   }
 
-  function Emblem({ id, slot }) {
-    return el("span", { className: "olympus-portrait", "data-portrait": portraitIndex(id, slot), "aria-hidden": "true" });
+  const MYTHS = ["hermes", "apollo", "athena", "atlas", "clio", "iris"];
+
+  function Emblem({ agent }) {
+    return el("span", { className: "olympus-portrait", "data-portrait": portraitIndex(agent.id, agent.emblem),
+      "data-myth": MYTHS.includes(agent.portrait) ? agent.portrait : undefined, "aria-hidden": "true" });
+  }
+
+  function PortraitPicker({ agent, ctx }) {
+    const [open, setOpen] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState(false);
+    const trigger = useRef(null);
+    function close() {
+      setOpen(false);
+      trigger.current?.focus();
+    }
+    async function choose(choice) {
+      if (choice === agent.portrait_choice) return close();
+      setSaving(true);
+      setError(false);
+      try {
+        const query = new URLSearchParams({ pin: agent.pin_key, choice, expected: agent.portrait_choice });
+        const result = await SDK.fetchJSON(API + "/portrait?" + query, { method: "POST" });
+        if (result.saved) close();
+        else setError(true);
+        ctx.refresh();
+      } catch {
+        setError(true);
+      } finally {
+        setSaving(false);
+      }
+    }
+    function option(choice, label, icon) {
+      return el("button", { key: choice, type: "button", "aria-pressed": choice === agent.portrait_choice,
+        disabled: saving || ctx.loading, onClick: () => choose(choice) }, icon, label);
+    }
+    return el("div", { className: "olympus-customize", onKeyDown: event => {
+      if (open && event.key === "Escape") { event.stopPropagation(); event.preventDefault(); close(); }
+    } },
+      el("button", { type: "button", ref: trigger, className: "olympus-link-button", "aria-expanded": open,
+        onClick: () => setOpen(!open) }, open ? "Close portraits" : "Change portrait"),
+      open ? el("div", { className: "olympus-choices", role: "group", "aria-label": "Portrait for " + agent.label },
+        el("p", null, "Choose a portrait for " + agent.label + ". Hermes photos stay in Desktop."),
+        el("div", { className: "olympus-myths" }, MYTHS.map(name => option(name, name[0].toUpperCase() + name.slice(1),
+          el(Emblem, { agent: { ...agent, portrait: name } })))),
+        el("div", { className: "olympus-defaults" }, option("auto", "Automatic"),
+          option("native", "Hermes avatar", el(Emblem, { agent: { ...agent, portrait: "native" } }))),
+        error ? el("p", { role: "alert" }, "Could not confirm the portrait. Refresh and check the agent.") : null
+      ) : null);
   }
 
   function Avatar({ agent, size }) {
@@ -202,7 +249,7 @@
     return el("span", {
       className: cx("olympus-avatar", size === "large" && "olympus-avatar-large"),
       "aria-hidden": "true"
-    }, el(Emblem, { id: agent.id, slot: agent.emblem }));
+    }, el(Emblem, { agent }));
   }
 
   function StatusPill({ status, label, delegated }) {
@@ -320,9 +367,10 @@
 
   const LOG_WARNING = "Could not confirm the action log. Check Kanban before acting again.";
 
-  async function logAction(action, subject, agentId, ok, detail, destination) {
+  async function logAction(action, subject, agentId, ok, detail, ownerPin, destination) {
     if (action.id === "fix") return { recorded: true };
     const params = new URLSearchParams({ action: action.id, kind: action.target.kind, ref: action.target.ref, label: subject, ok: ok ? "true" : "false" });
+    if (ownerPin) params.set("owner_pin", ownerPin);
     if (agentId) params.set("agent", agentId);
     if (action.target.board) params.set("board", action.target.board);
     if (destination) params.set("destination", destination);
@@ -389,17 +437,18 @@
       setPhase("pending");
       setMessage("");
       const owner = agentId || selected?.id;
+      const ownerPin = agents?.find(agent => agent.id === owner)?.pin_key;
       try {
         await performAction(action, { text: text.trim(), agent: selected });
       } catch (error) {
         const reason = toErrorMessage(error);
-        const log = await logAction(action, name, owner, false, reason);
+        const log = await logAction(action, name, owner, false, reason, ownerPin);
         setPhase(error instanceof AnswerPosted ? "posted" : "failed");
         setMessage(log?.recorded ? reason : reason + " " + LOG_WARNING);
         if (!log?.recorded) onDone(null, true);
         return;
       }
-      const log = await logAction(action, name, owner, true, null, selected?.pin_key);
+      const log = await logAction(action, name, owner, true, null, ownerPin, selected?.pin_key);
       const result = action.id === "fix" ? "Tracking your fix" : log?.outcome || "Request accepted · status unverified";
       setMessage(result);
       setPhase("done");
@@ -729,7 +778,7 @@
         const unavailable = job.coverage === "unavailable";
         return el("div", { key: job.id, className: "olympus-week-row" },
           el("div", { className: "olympus-week-label" },
-            agent ? el(Emblem, { id: agent.id, slot: agent.emblem }) : null,
+            agent ? el(Emblem, { agent }) : null,
             el("div", null, el("strong", null, job.label), el("small", null, agent?.label),
               job.coverage === "limited" ? el("small", null, "Partial history") : null)),
           unavailable ? el("p", null, "History unavailable") :
@@ -1032,7 +1081,7 @@
 
   function Inspector({ agentId, detail, error, ctx, onClose }) {
     const row = ctx.agentById[agentId];
-    const agent = (detail && detail.agent) || row;
+    const agent = row || detail?.agent;
     if (!agent) return null;
     const usage = (detail && detail.usage) || {};
     const success = (detail && detail.success) || {};
@@ -1055,6 +1104,7 @@
         ]
       }),
       ctx.feedback,
+      agent.portrait_choice && agent.pin_key ? el(PortraitPicker, { key: agent.pin_key, agent, ctx }) : null,
       error ? el("p", { className: "olympus-error-text", role: "alert" }, "Could not load this agent: " + error) : null,
       !detail && !error ? el(RosterSkeleton) : null,
       detail && detail.start_gateway ? el("p", { className: "olympus-note" }, "No active gateway detected for this profile. To start one, use ", el("code", null, detail.start_gateway), ".") : null,
@@ -1769,8 +1819,9 @@
 
   function LiveView({ ctx, poll }) {
     const { live, error, freshRefs, settled } = poll;
-    const lanes = asList(live && live.lanes);
-    const idle = asList(live && live.idle);
+    const current = agent => !agent.pin_key || ctx.agentById[agent.id]?.pin_key === agent.pin_key;
+    const lanes = asList(live && live.lanes).filter(lane => current(lane.agent));
+    const idle = asList(live && live.idle).filter(current);
     // The header already says when Olympus last read Hermes, so this view
     // adds one census line, and with nothing running, one sentence.
     return el("div", { className: "olympus-live" },
@@ -2119,7 +2170,8 @@
       census: rosterCensus(summary, agents.length)
         .concat(live ? [children ? plural(children, "subagent") + " running" : "no subagents running"] : []).join(" · "),
       stations: agents.map((agent) => {
-        const runs = lanes[agent.id] ? asList(lanes[agent.id].runs) : [];
+        const lane = lanes[agent.id];
+        const runs = lane && (!lane.agent.pin_key || lane.agent.pin_key === agent.pin_key) ? asList(lane.runs) : [];
         const line = glanceText(agent);
         const ticks = [];
         const sats = [];
@@ -2142,7 +2194,7 @@
           state: agent.status_label || "Not checked",
           text: line.text,
           since: line.since ? elapsed(line.since, now) : "",
-          emblem: agent.emblem,
+          emblem: agent.emblem, portrait: agent.portrait,
           calls: !runs.length ? "" : ticks.length
             ? plural(ticks.length, "call") + " in the last minute" + (failedCalls ? ", " + failedCalls + " failed" : "")
             : "no calls in the last minute",
@@ -2241,6 +2293,8 @@
   function updateStation(st, row, opts, animate) {
     st.root.dataset.status = row.status;
     st.emblem.dataset.portrait = portraitIndex(row.id, row.emblem);
+    if (MYTHS.includes(row.portrait)) st.emblem.dataset.myth = row.portrait;
+    else delete st.emblem.dataset.myth;
     st.root.setAttribute("aria-label", row.label + ": " + row.state);
     st.node.setAttribute("aria-label", "Open " + row.label);
     st.pill.className = cx("olympus-status olympus-status-" + row.status,
@@ -2701,6 +2755,8 @@
     const mounted = useRef(true);
     const pollTimer = useRef(null);
     const selectedRef = useRef(selected);
+    const selectedPin = useRef(null);
+    const refreshPending = useRef(false);
     const lastRow = useRef(null);
 
     function clock() {
@@ -2712,6 +2768,10 @@
       return SDK.fetchJSON(API + "/agent?ref=" + encodeURIComponent(agentId))
         .then((next) => {
           if (!mounted.current || selectedRef.current !== agentId) return;
+          if (next?.found && selectedPin.current && next.agent.pin_key !== selectedPin.current) {
+            closeAgent();
+            return;
+          }
           if (next && next.found) {
             setDetail(next);
             setDetailError(null);
@@ -2747,6 +2807,11 @@
           }
           setRecovered(confirmed);
           previousQueue.current = watching;
+          if (selectedRef.current) {
+            const current = asList(next.agents?.agents).find(a => a.id === selectedRef.current);
+            if (selectedPin.current && selectedPin.current !== current?.pin_key) closeAgent();
+            else selectedPin.current = current?.pin_key;
+          }
           const prior = incidentKeys.current;
           const items = asList(next.needs_you);
           incidentKeys.current = new Set(items.map(item => item.key));
@@ -2772,7 +2837,8 @@
           inFlight.current = false;
           if (!mounted.current) return;
           setLoading(false);
-          pollTimer.current = window.setTimeout(load, POLL_INTERVAL_MS);
+          pollTimer.current = window.setTimeout(load, refreshPending.current ? 0 : POLL_INTERVAL_MS);
+          refreshPending.current = false;
         });
     }
 
@@ -2791,6 +2857,7 @@
       if (active && active.matches && active.matches("tr[data-agent]")) lastRow.current = active.getAttribute("data-agent");
       else lastRow.current = agentId;
       selectedRef.current = agentId;
+      selectedPin.current = agentById[agentId]?.pin_key;
       setSelected(agentId);
       setDetail(null);
       setDetailError(null);
@@ -2813,6 +2880,7 @@
       }
       lastRow.current = agentId;
       selectedRef.current = agentId;
+      selectedPin.current = agentById[agentId]?.pin_key;
       setSelected(agentId);
       writeParam("agent", agentId);
       setDay(null);
@@ -2843,6 +2911,7 @@
     function closeAgent() {
       const back = lastRow.current;
       selectedRef.current = null;
+      selectedPin.current = null;
       setSelected(null);
       setDetail(null);
       writeParam("agent", null);
@@ -2967,6 +3036,11 @@
       // A session's steps live in the run view under Performance.
       openRun: openRunHere,
       onActionDone,
+      loading,
+      refresh: () => {
+        if (inFlight.current) refreshPending.current = true;
+        else load();
+      },
       feedback: el(React.Fragment, null,
         el("p", { className: cx("olympus-notice", notice && "olympus-notice-shown", notice?.checkBoard && "olympus-check-board"), role: "status" },
           notice?.message || "", notice?.checkBoard ? el("a", { className: "olympus-link", href: routeLink("/kanban") }, "Open Kanban") : null),
@@ -2985,7 +3059,7 @@
     else if (view === "live") body = el(LiveView, { ctx, poll: livePoll });
     else if (view === "floor") body = el(FloorView, { ctx, data, live: livePoll });
     else if (view === "glance") body = el(GlanceView, { data, now, onOpen: openFromGlance, glance, onOpenRun: openRunFromGlance });
-    else if (view === "performance") body = el(PerformanceView, { ctx, days, onDays: changeDays, selected, onSelect: selectPerformance, runRef, onRun: showRun, day, onDay: pickDay });
+    else if (view === "performance") body = el(PerformanceView, { key: JSON.stringify(agents.map(a => [a.id, a.pin_key, a.portrait]).sort()), ctx, days, onDays: changeDays, selected, onSelect: selectPerformance, runRef, onRun: showRun, day, onDay: pickDay });
     else body = el(React.Fragment, null,
       recovered.length ? el("div", { className: "olympus-recovery", role: "status" },
         recovered.map((item) => el("p", { key: item.key }, item.label + " · New run succeeded"))) : null,

@@ -40,7 +40,7 @@ For a fresh catalog install, use `hermes plugins install olympus` as the first c
 | Can I watch several agents at once? | [Floor](screenshots/floor.png) groups helpers under each agent. [Pop out](screenshots/glance.png) keeps a compact roster nearby. |
 | Which runs failed or cost more? | [Performance](screenshots/performance.png) compares periods and opens individual runs. **Checks** covers backlog, spend, skills and policy. |
 
-To keep an agent at the top while the page is open, choose **Pin** on Desktop or **Pin agent** in the dashboard inspector. The incident queue keeps its urgency order. Desktop uses your Hermes avatars when local labels are visible. Private profiles use anonymous portraits. The dashboard cycles through eight original engravings. Check the label before acting.
+To keep an agent at the top while the page is open, choose **Pin** on Desktop or **Pin agent** in the dashboard inspector. The incident queue keeps its urgency order. Private profiles use anonymous portraits. Check the label before acting, since artwork can repeat.
 
 History covers seven UTC days by the time Hermes recorded the attempt. A grouped miss can cover several earlier slots. **Delivered** means Hermes recorded delivery. **No send** includes local or suppressed output. Missing records cannot establish a missed run. A day stays marked if any visible attempt failed, even after a retry.
 
@@ -59,6 +59,16 @@ In this sample, Athena is using all three slots. Apollo has two free and matches
 **Open Kanban** from Needs you or a handoff preview opens the board on the active Desktop connection. Check the board and owner before acting. If Kanban is off, use **Check plugin** to find it in Hermes Market.
 
 Use **Add to party** to choose profiles for this session. Select **Preview handoff** on an owner with a ready task that lists comparable skills. With no other party members, Olympus compares reserves. **No work moves.** [How the comparison works](PANTHEON.md#what-the-prototype-can-decide)
+
+### Choose a portrait
+
+With [local labels enabled](#controls-and-privacy), select an agent in **Pantheon** or open the dashboard agent inspector. Choose **[Change portrait](screenshots/portraits.png)**. Any profile can use Hermes, Apollo, Athena, Atlas, Clio or Iris. Olympus shows the Hermes display name when set and adds the profile name to distinguish duplicates.
+
+- **Automatic** keeps native avatars in Desktop lists. Pantheon details and the dashboard use the matching mythological profile name or a stable local choice.
+- **Hermes avatar** also uses the native avatar in Pantheon details. The dashboard shows an engraving so Desktop photos stay local.
+- **A named portrait** appears across Olympus views. It follows the profile through restarts, roster changes and ordinary Hermes renames in the same home. Choose **Automatic** to clear it.
+
+Hiding local labels hides saved portraits and their controls. Olympus never changes your Hermes avatar. Moving a profile to another filesystem can reset the choice. See [storage limits](SECURITY.md).
 
 ## Controls and privacy
 

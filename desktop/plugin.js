@@ -73,7 +73,15 @@ function emblemPath(id, slot) {
 const Appearance = React.createContext(null)
 const orbColors = ['blue', 'violet', 'pink', 'red', 'orange', 'yellow', 'green', 'cyan']
 
-function Emblem({ id, slot, size = 36 }) {
+function Emblem({ agent, size = 36 }) {
+  const { visible, portraits } = React.useContext(Appearance)
+  if (visible && portraits && MYTHS.includes(agent.portrait_choice)) {
+    return jsx(Cameo, { name: agent.portrait_choice, art: portraits, size })
+  }
+  return jsx(NativeAvatar, { id: agent.id, slot: agent.emblem, size })
+}
+
+function NativeAvatar({ id, slot, size }) {
   const appearance = React.useContext(Appearance)
   if ('AgentOrb' in sdk) {
     const index = slot ?? 0
@@ -321,7 +329,7 @@ function RoutineHistory({ history, agents }) {
       const unavailable = job.coverage === "unavailable";
       return el("div", { key: job.id, className: "olympus-week-row" },
         el("div", { className: "olympus-week-label" },
-          agent ? el(Emblem, { id: agent.id, slot: agent.emblem }) : null,
+          agent ? el(Emblem, { agent }) : null,
           el("div", null, el("strong", null, job.label), el("small", null, agent?.label),
             job.coverage === "limited" ? el("small", null, "Partial history") : null)),
         unavailable ? el("p", null, "History unavailable") :
@@ -363,7 +371,7 @@ function AgentList({ agents, pins, setPins }) {
     children: jsx('div', { children: sorted.map(agent => jsxs('div', {
       className: 'olympus-agent-line',
       children: [
-        jsx(Emblem, { id: agent.id, slot: agent.emblem }),
+        jsx(Emblem, { agent }),
         jsxs('div', { children: [
           jsx('strong', { children: agent.label }),
           jsx('div', { style: text.secondary, children: currentWork(agent) })
@@ -398,15 +406,71 @@ function PartyMeter({ label, value, total, color, unit }) {
   ] })
 }
 
-function Portrait({ agent, art }) {
-  const { visible } = React.useContext(Appearance)
-  const names = ['hermes', 'apollo', 'athena', 'atlas', 'clio', 'iris']
-  const index = visible ? names.indexOf(agent.id.slice(8).toLowerCase()) : -1
-  const slot = index >= 0 ? index : (agent.emblem || 0) % names.length
-  return art ? jsx('div', { className: 'oly-portrait', 'aria-hidden': true, style: {
-    backgroundImage: art,
+const MYTHS = ['hermes', 'apollo', 'athena', 'atlas', 'clio', 'iris']
+
+function Cameo({ name, art, size }) {
+  const slot = MYTHS.indexOf(name)
+  return jsx('span', { className: 'oly-portrait', 'aria-hidden': true, 'data-myth': name, style: {
+    width: size, backgroundImage: art,
     backgroundPosition: slot % 3 * 50 + '% ' + (slot < 3 ? 0 : 100) + '%'
-  } }) : jsx(Emblem, { id: agent.id, slot: agent.emblem, size: 80 })
+  } })
+}
+
+function Portrait({ agent }) {
+  const { visible, portraits } = React.useContext(Appearance)
+  const name = visible ? agent.portrait : MYTHS[(agent.emblem || 0) % MYTHS.length]
+  return portraits && MYTHS.includes(name)
+    ? jsx(Cameo, { name, art: portraits })
+    : jsx(NativeAvatar, { id: agent.id, slot: agent.emblem, size: 96 })
+}
+
+function PortraitPicker({ agent, ctx, refresh, disabled }) {
+  const { visible, portraits } = React.useContext(Appearance)
+  const [open, setOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState(false)
+  const trigger = useRef(null)
+  if (!visible || !agent.portrait_choice || !portraits) return null
+  function close() {
+    setOpen(false)
+    trigger.current?.focus()
+  }
+  async function choose(choice) {
+    if (choice === agent.portrait_choice) return close()
+    setSaving(true)
+    setError(false)
+    try {
+      const query = new URLSearchParams({ pin: agent.pin_key, choice, expected: agent.portrait_choice })
+      const result = await ctx.rest('/portrait?' + query, { method: 'POST' })
+      if (result.saved) close()
+      else setError(true)
+      refresh()
+    } catch {
+      setError(true)
+    } finally {
+      setSaving(false)
+    }
+  }
+  const option = (choice, label, picture) => jsxs('button', {
+    type: 'button', 'aria-pressed': agent.portrait_choice === choice, disabled: saving || disabled,
+    onClick: () => choose(choice), children: [picture, label]
+  }, choice)
+  return jsxs('div', { className: 'oly-customize', onKeyDown: event => {
+    if (open && event.key === 'Escape') { event.stopPropagation(); close() }
+  }, children: [
+    jsx('button', { type: 'button', ref: trigger, 'aria-expanded': open, onClick: () => setOpen(!open),
+      children: open ? 'Close portraits' : 'Change portrait' }),
+    open ? jsxs('div', { className: 'oly-choices', role: 'group', 'aria-label': 'Portrait for ' + agent.label, children: [
+      jsx('p', { children: 'Choose a portrait for ' + agent.label + '. Your Hermes avatar stays saved.' }),
+      jsx('div', { className: 'oly-myths', children: MYTHS.map(name => option(name, name[0].toUpperCase() + name.slice(1),
+        jsx(Cameo, { name, art: portraits, size: 44 }))) }),
+      jsxs('div', { className: 'oly-defaults', children: [
+        option('auto', 'Automatic', null),
+        option('native', 'Hermes avatar', jsx(NativeAvatar, { id: agent.id, slot: agent.emblem, size: 26 }))
+      ] }),
+      error ? jsx('p', { role: 'alert', children: 'Could not confirm the portrait. Refresh and check the agent.' }) : null
+    ] }) : null
+  ] })
 }
 
 function Handoff({ tasks, selected, choose, candidates, scope, board, constraint, agent }) {
@@ -439,7 +503,7 @@ function Handoff({ tasks, selected, choose, candidates, scope, board, constraint
       rows.length ? jsx('p', { children: 'No clear match. Check the skills and limits below.' }) : null,
     rows.map(({ a, used, limit, full, gaps }) =>
       jsxs('div', { className: 'oly-match', children: [
-        jsx(Emblem, { id: a.id, slot: a.emblem, size: 36 }),
+        jsx(Emblem, { agent: a, size: 36 }),
         jsxs('div', { children: [
           jsx('strong', { children: a.label }),
           jsx('p', { children: board.loads[a.id]?.uncertain ? 'Check expired claim' : full ? 'At profile limit' : used == null ? 'Load unknown' :
@@ -456,14 +520,8 @@ function Handoff({ tasks, selected, choose, candidates, scope, board, constraint
   ] })
 }
 
-function Pantheon({ ctx, agents, board, party, setParty, stale }) {
+function Pantheon({ ctx, agents, board, party, setParty, stale, loading, refresh }) {
   const [preview, setPreview] = useState(null)
-  const [art, setArt] = useState(null)
-  useEffect(() => {
-    ctx.rest('/pantheon-art').then(({ webp }) => {
-      if (typeof webp === 'string' && /^[A-Za-z0-9+/]+=*$/.test(webp)) setArt('url(data:image/webp;base64,' + webp + ')')
-    }).catch(() => setArt(null))
-  }, [ctx])
   const [selection, select] = useState(null)
   const details = useRef(null)
   const member = a => party.includes(a.pin_key)
@@ -519,7 +577,7 @@ function Pantheon({ ctx, agents, board, party, setParty, stale }) {
               details.current.scrollIntoView({ block: 'start' })
             }
           }, children: [
-            jsx(Emblem, { id: a.id, slot: a.emblem, size: 42 }),
+            jsx(Emblem, { agent: a, size: 42 }),
             jsxs('span', { children: [
               jsx('strong', { children: a.label }),
               jsx('small', { children: n ? n.running + ' running · ' + n.ready + ' ready' : 'Board unavailable' })
@@ -547,7 +605,7 @@ function Pantheon({ ctx, agents, board, party, setParty, stale }) {
         preview && !selected ? jsx('p', { role: 'status',
           children: 'The original agent is no longer available. Select an agent to start a new preview.'
         }) : jsxs('div', { className: 'oly-identity', children: [
-          jsx(Portrait, { agent, art }),
+          jsx(Portrait, { agent }),
           jsxs('div', { children: [
             preview ? jsx('strong', { children: 'Handoff from' }) : null,
             jsx('h3', { style: display, children: agent.label }),
@@ -556,6 +614,7 @@ function Pantheon({ ctx, agents, board, party, setParty, stale }) {
             !preview && agent.current?.label ? jsx('p', { className: 'oly-now', children: currentWork(agent) }) : null
           ] })
         ] }, agent.pin_key),
+        !preview ? jsx(PortraitPicker, { agent, ctx, refresh, disabled: stale || loading }, 'portrait:' + agent.pin_key) : null,
         preview && !selected ? null : preview ? jsxs(React.Fragment, { children: [
           stale ? jsx('p', { role: 'alert', children: guidance }) : jsx(Handoff, {
             tasks, selected: preview, choose: setPreview, agent, board,
@@ -610,6 +669,12 @@ function OlympusPage({ ctx, connectionId }) {
     }).catch(() => setArt(null)) // Older gateways lack the decorative asset.
   }, [ctx])
 
+  const [portraits, setPortraits] = useState(null)
+  useEffect(() => {
+    ctx.rest('/pantheon-art').then(({ webp }) => {
+      if (typeof webp === 'string' && /^[A-Za-z0-9+/]+=*$/.test(webp)) setPortraits('url(data:image/webp;base64,' + webp + ')')
+    }).catch(() => setPortraits(null))
+  }, [ctx])
   const [view, setView] = useState('Agents')
   const [party, setParty] = useState([])
   const [pins, setPins] = useState([])
@@ -770,10 +835,26 @@ function OlympusPage({ ctx, connectionId }) {
         .oly-identity p { margin: 4px 0; }
         .oly-identity .oly-now { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
         .oly-portrait {
-          flex: none; width: clamp(140px,17cqw,190px); aspect-ratio: 1;
+          display: inline-block; flex: none; width: clamp(140px,17cqw,190px); aspect-ratio: 1;
           border-radius: 50%; background-size: 300% 200%; background-repeat: no-repeat;
           background-color: oklch(from currentColor .943 .024 80); background-blend-mode: multiply;
           outline: 1px solid oklch(from currentColor clamp(.51,l,.8) .103 80); outline-offset: 3px;
+        }
+        .oly-customize { margin: -6px 0 16px; }
+        .oly-customize button { font: inherit; color: inherit; background: none; cursor: pointer; border: 0; }
+        .oly-customize > button { font-size: .875rem; padding: 6px 0; text-decoration: underline; text-underline-offset: 4px; }
+        .oly-customize button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+        .oly-choices { margin-top: 8px; padding: 14px 0; border-block: 1px solid var(--line); font-size: .875rem; }
+        .oly-myths { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); margin: 12px 0; gap: 4px; }
+        .oly-choices button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 4px; min-height: 44px; }
+        .oly-myths button { flex-direction: column; font-size: .8125rem; }
+        .oly-choices button:hover { background: color-mix(in srgb,currentColor 5%,transparent); }
+        .oly-choices button[aria-pressed=true] { box-shadow: inset 0 -2px currentColor; background: color-mix(in srgb,currentColor 9%,transparent); }
+        .oly-choices button:disabled { opacity: .6; }
+        .oly-defaults { display: flex; flex-wrap: wrap; gap: 16px; }
+        @container (max-width: 880px) {
+          .oly-myths { grid-template-columns: repeat(3,minmax(0,1fr)); }
+          .oly-customize > button { min-height: 44px; }
         }
         .oly-focus, .oly-member, .oly-identity > div { min-width: 0; overflow-wrap: anywhere; }
         .oly-comparison { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; }
@@ -960,10 +1041,10 @@ function OlympusPage({ ctx, connectionId }) {
         children: ['Agents', 'Pantheon', ...(data.routine_history ? ['Routine history'] : [])].map(label =>
           jsx('button', { type: 'button', 'aria-pressed': view === label, onClick: () => setView(label), children: label }, label))
       }),
-      view === 'Pantheon' ? jsx(Appearance.Provider, { value: { visible, connectionId }, children:
-        jsx(Pantheon, { ctx, agents: data.agents?.agents || [], board: data.pantheon, party, setParty, stale: !!error })
+      view === 'Pantheon' ? jsx(Appearance.Provider, { value: { visible, connectionId, portraits }, children:
+        jsx(Pantheon, { ctx, agents: data.agents?.agents || [], board: data.pantheon, party, setParty, stale: !!error, loading, refresh: load })
       }) : view === 'Routine history' && data.routine_history
-        ? jsx(Appearance.Provider, { value: { visible, connectionId }, children:
+        ? jsx(Appearance.Provider, { value: { visible, connectionId, portraits }, children:
           jsx(RoutineHistory, { history: data.routine_history, agents: data.agents?.agents || [] })
         })
         : jsxs(React.Fragment, { children: [
@@ -976,7 +1057,7 @@ function OlympusPage({ ctx, connectionId }) {
           }, item.key))
         })
       }),
-      data.agents?.agents?.length ? jsx(Appearance.Provider, { value: { visible, connectionId }, children:
+      data.agents?.agents?.length ? jsx(Appearance.Provider, { value: { visible, connectionId, portraits }, children:
           jsx(AgentList, { agents: data.agents.agents, pins, setPins })
         }) : null,
       advice.length ? jsxs('section', {
