@@ -22,6 +22,9 @@ those problems, or that blurs that boundary, will be sent back.
 
 ## Repository layout
 
+See the [infrastructure map](INFRASTRUCTURE.md) for request paths, storage
+and failure modes. Update it when changing those boundaries.
+
 | Path | What it is |
 | --- | --- |
 | `dashboard/plugin_api.py` | The FastAPI backend. It reads Hermes stores read-only; most logic lives here. |

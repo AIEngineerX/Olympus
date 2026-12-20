@@ -49,7 +49,7 @@ run cannot qualify a candidate. If Windows maps `python3` to the Store, use
 `node --check dashboard/dist/index.js` and `git diff --check`.
 
 For visible changes, [refresh the gallery](CONTRIBUTING.md#refresh-the-readme-images).
-Compare the README with the installed package. Check that all relative links
+Compare the README and [infrastructure map](INFRASTRUCTURE.md) with the installed package. Check that all relative links
 resolve and the examples reflect current controls, labels and alert states.
 
 ## 3. Rehearse installation and recovery

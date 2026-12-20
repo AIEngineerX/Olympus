@@ -109,9 +109,11 @@ hermes olympus alerts --preview
 hermes olympus install-alerts --deliver telegram
 ```
 
-Choose your own Hermes delivery target. The installer copies a script and prints a `hermes cron create --no-agent` command. **Run that command to start alerts.** Hermes schedules and delivers them without a model call. No new issue means no message. A continuing issue can repeat after six hours. Remove the job with `hermes cron remove <job-id>`.
+Choose your own Hermes delivery target. The installer copies a script and prints a `hermes cron create --no-agent` command. **Run that command to start alerts.** Hermes schedules and delivers them without a model call. No new issue means no message. Remove the job with `hermes cron remove <job-id>`.
 
-Alerts rely on the Hermes scheduler. A stopped scheduler cannot report its own outage. For `plugins.isolation: host`, use the [manual setup](after-install.md).
+- **Missing message** — Check the job's delivery result in Hermes. Olympus starts the six-hour repeat timer when it generates the alert, even if delivery later fails. Use `hermes olympus alerts --preview` to see current alerts without resetting the timer.
+- **Spend spikes** — Open Olympus on an earlier UTC day to establish a baseline. The scheduled script alone never saves spend snapshots.
+- **Scheduler outage** — A stopped Hermes scheduler cannot report its own outage. With `plugins.isolation: host`, use the [manual setup](after-install.md).
 
 ## Data and limits
 
@@ -121,4 +123,4 @@ Olympus makes no third-party network calls and stores no credentials. It asks He
 
 A finished Kanban worker can appear active for up to ten minutes while its session remains open. Its current tool may be unavailable. Check the task in Hermes before intervening.
 
-[Contributing and API](CONTRIBUTING.md) · [Release checks](RELEASE.md) · [Design](DESIGN.md) · [MIT license](LICENSE)
+[Infrastructure map](INFRASTRUCTURE.md) · [Contributing and API](CONTRIBUTING.md) · [Release checks](RELEASE.md) · [Design](DESIGN.md) · [MIT license](LICENSE)

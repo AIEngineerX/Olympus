@@ -30,6 +30,10 @@
    with your delivery target. This copies the script. Run the printed
    `hermes cron create` command to schedule it.
 
+   Check delivery in Hermes. Generating an alert starts a six-hour repeat
+   timer even if delivery fails. For spend alerts, open Olympus on a prior
+   UTC day to record a baseline. Scheduled checks alone never record one.
+
    With `plugins.isolation: host`, the Olympus CLI is unavailable. Copy
    `alerts/olympus_alerts.py` from the plugin into `$HERMES_HOME/scripts/`
    and schedule it in Hermes Cron as a no-agent job.
