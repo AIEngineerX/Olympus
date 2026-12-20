@@ -119,9 +119,10 @@ Before publishing or opening a PR:
 6. Run `npm audit --audit-level=moderate`.
 7. Search for private paths, tokens, usernames, private model names, and old
    project-specific references.
-8. Confirm generated files such as `.DS_Store`, `__pycache__`, screenshots, and
-   local database files are not staged.
+8. Keep `.DS_Store`, `__pycache__`, test artifacts and local databases out of
+   staging. Inspect any intentional [gallery updates](CONTRIBUTING.md#refresh-the-readme-images)
+   for private information.
 9. Confirm Olympus still uses Hermes dashboard auth and does not add direct
    unauthenticated routes.
-10. Confirm any new control goes through a Hermes endpoint, is confirmed,
+10. Confirm any new control that changes Hermes uses a Hermes endpoint, is confirmed,
     logged and covered by `dashboard.olympus.controls`, and is documented here.

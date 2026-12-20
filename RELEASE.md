@@ -19,13 +19,16 @@ test results, exceptions and rollback target in the review notes.
 
 Use disposable homes and loopback services. Never link a checkout into an
 operator's home for a release test. The pinned Hermes source and Python
-version are in [verify.yml](.github/workflows/verify.yml).
+version are in [verify.yml](.github/workflows/verify.yml). Set
+`PLAYWRIGHT_BROWSERS_PATH=0` for both Chromium installation and test runs
+so the browser stays available when the test switches home directories.
 
 | Gate | Required evidence |
 | --- | --- |
 | Build | `npm ci`, `npm audit --audit-level=moderate`, `npm run verify` and `git diff --cached --check` |
 | Backend | Run the suite below with standalone Python and again with Hermes Python. The five live gateway cases must run in both. Only the reciprocal platform configuration tests may skip. |
 | Browser | `npx playwright install chromium` and `npm run test:visual`. Check keyboard, touch, reduced motion, privacy and overflow at desktop and 390 px. |
+| Authenticated dashboard | Follow the pinned dashboard build in [verify.yml](.github/workflows/verify.yml) using Node 26 and pnpm 12.15.0 in the Hermes checkout. From Olympus run `python tests/hermes_frontend_contract.py` with the Hermes interpreter and `HERMES_SOURCE` set. Check the reported actions and both themes. |
 | Host | Run `hermes plugins validate <plugin-dir>` on the package. Review capabilities, security findings and private imports against the previous release. |
 | Live | Follow [SECURITY.md](SECURITY.md). Run `npm run test:compat`, `test:live`, `test:security` and `test:performance` with `npm run`. Verify the API actually returns 2xx. Run [Desktop preflight](dashboard/docs/HERMES_DESKTOP_INTEGRATION.md#preflight) on the installed candidate. Record native app coverage separately. |
 
@@ -62,9 +65,12 @@ resolve and the examples reflect current controls, labels and alert states.
    completed single-run job. Confirm no cron mutation can be issued from
    the roster, queue, inspector or a stale confirmation. Verify the Open
    Cron link and that Kanban still works. Close old tabs before upgrades.
-3. Set `dashboard.olympus.controls: false`. Confirm the UI hides actions and
-   resolution is denied. Restore the previous reviewed plugin revision in
-   the test home, keeping controls off. Reload and verify data and jobs.
+3. Set `dashboard.olympus.controls: false`. Confirm Kanban actions disappear
+   and `GET /resolve` refuses the lookup. Check that local fix tracking still
+   works. With labels enabled, save a portrait for a verified profile. Hide
+   labels and confirm the saved portrait and picker disappear. Restore the
+   previous reviewed plugin revision with controls off. Reload and verify
+   data and jobs.
 4. Stop temporary services and discard credentials. Inspect the staged diff
    for local paths, secrets and generated files. Run the identity checks
    before committing. Package only tracked release files from that commit.

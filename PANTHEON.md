@@ -22,7 +22,7 @@ These are separate requests and reports, not adoption numbers. The party metapho
 | Worker slots | [Kanban settings](https://hermesagent.com/docs/user-guide/features/kanban) and the existing read-only task scan. Count running tasks per assignee on the current board, including stale claims. Ready and blocked counts refer to that board. Profile status is fleet-wide. |
 | Shared constraints | [Hermes dispatcher](https://github.com/NousResearch/hermes-agent/blob/bfc3c81caa2837c53baa6930c3c9a458b1c0acc0/hermes_cli/kanban_db_dispatch.py) checks other boards for the host cap. Compare explicit max_in_progress, max_spawn (zero pauses board dispatch), and max_in_progress_per_profile separately. Suppress the host total on a board read failure. |
 | Unknowns | Missing limits, dynamic memory defaults, active dispatcher overrides, dependencies, retry guards and provider quotas cannot establish that an agent can accept a task. Limits are configuration snapshots. [SDK focused usage](https://github.com/NousResearch/hermes-agent/blob/b6953a524c1c91ad74f4ff0fc1ae9c5812ff4cfb/apps/desktop/src/sdk/index.ts#L534) is session-specific. No fleet mana percentage or cooldown countdown. |
-| Control boundary | Scoped overview and a separate read-only portrait asset. No calls to the dispatcher, credential reads, handoffs, new write routes or changes to cron. Adding a member changes the local comparison group. No Hermes change is required for this prototype. |
+| Control boundary | Party membership lasts for the page session. A handoff preview reads the overview without dispatching or changing tasks. [Portrait choices](README.md#choose-a-portrait) persist through `POST /portrait` in Olympus storage only. Hermes avatars and cron jobs stay unchanged. |
 
 ## Prototype checks
 
@@ -68,6 +68,6 @@ Windows Desktop 1.0.6 showed the difference between busy and unsuitable. Athena 
 
 ## Operator trial before release
 
-Compare 2.2.0 plus Hermes Kanban with Pantheon plus the same Kanban board. Alternate order on comparable examples. Ask operators to identify a saturated profile, a shared cap with an idle reserve, and a board with incomplete evidence. Measure time to correct explanation, unnecessary reassignments and incorrect claims of available capacity. Advance beyond preview only if decisions improve without new unsafe choices. Before any writes, verify the target, board, permissions, claim and current task state at execution in Hermes.
+Compare 2.2.0 plus Hermes Kanban with Pantheon plus the same Kanban board. Alternate order on comparable examples. Ask operators to identify a saturated profile, a shared cap with an idle reserve, and a board with incomplete evidence. Measure time to correct explanation, unnecessary reassignments and incorrect claims of available capacity. Advance beyond preview only if decisions improve without new unsafe choices. Before any live handoff, verify the target, board, permissions, claim and current task state at execution in Hermes.
 
 The [Desktop preview](README.md#pantheon-on-desktop) is part of the unreleased 2.3.0 candidate. The published 2.2.0 package does not include Pantheon. Dashboard controls remain separate.

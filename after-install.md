@@ -34,19 +34,30 @@
    `alerts/olympus_alerts.py` from the plugin into `$HERMES_HOME/scripts/`
    and schedule it in Hermes Cron as a no-agent job.
 
-Olympus reads local Hermes state (sessions, Kanban, cron, config, log tails)
-without modifying those stores directly. For cron changes use **Open Cron**
-and verify the profile and job in Hermes. Kanban actions require confirmation
-and use the Hermes API. To turn them off, or to show session titles,
-task titles, cron names and model labels on a private machine (hidden by
-default), set this in `config.yaml`:
+## Controls and privacy
+
+Olympus monitors scheduled jobs. Use **Open Cron** in the dashboard or
+**Open Routines** in Desktop to change a job in Hermes. Verify the profile
+and job first. The dashboard asks for confirmation before changing Kanban
+tasks. Profiles that Olympus cannot identify reliably remain visible, but
+cannot be used for Kanban changes.
+
+To block Kanban actions and keep labels private, use these settings in
+`$HERMES_HOME/config.yaml`.
 
 ```yaml
 dashboard:
   olympus:
-    controls: false            # no controls
+    controls: false            # block Kanban changes through Olympus
     expose_local_labels: false # change to true only on a private machine
 ```
+
+You can still track fixes with Kanban controls off. On a private machine,
+`expose_local_labels: true` reveals titles, questions, job names and model
+labels. For profiles Olympus can verify, choose **Change portrait** in
+Pantheon or the dashboard inspector. **Automatic** clears a saved choice.
+Hiding labels hides saved portraits without deleting them. Your Hermes
+avatar stays unchanged and Desktop photos stay out of the dashboard.
 
 Olympus' own data lives in `$HERMES_HOME/plugin-data/olympus/`. Keep the Hermes
 dashboard on localhost. The alert installer also writes the script described above.

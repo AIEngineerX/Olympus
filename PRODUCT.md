@@ -59,11 +59,12 @@ A portrait is a recognition aid. Only Hermes data informs a handoff.
 
 ## Release progress
 
-18 December 2026 · **2.3.0 candidate** · [Release gates](RELEASE.md)
+19 December 2026 · **2.3.0 RC4** · [Release gates](RELEASE.md)
 
-[2.2.0](https://github.com/AIEngineerX/Olympus/releases/tag/v2.2.0) is published.
-[PR #9](https://github.com/AIEngineerX/Olympus/pull/9) added Pantheon.
-[PR #10](https://github.com/AIEngineerX/Olympus/pull/10) covers control safety and board visibility.
+- **Published** · [2.2.0](https://github.com/AIEngineerX/Olympus/releases/tag/v2.2.0) matches the [Hermes catalog pin](https://github.com/NousResearch/hermes-agent/commit/d76f2cc60f957145d0ddddc4dfa6175b52f65105).
+- **Candidate** · [PR #9](https://github.com/AIEngineerX/Olympus/pull/9) introduced Pantheon. [PR #10](https://github.com/AIEngineerX/Olympus/pull/10) improved control safety and board visibility. [PR #11](https://github.com/AIEngineerX/Olympus/pull/11) adds persistent portraits, claim checks, action feedback and Desktop navigation.
+- **Verified** · [CI on `7304e30`](https://github.com/AIEngineerX/Olympus/actions/runs/50550907673) passed on Windows, macOS and Linux with Hermes 1.0.6. Each platform ran 83 visual tests, 13 authenticated dashboard checks and Desktop preflight. Windows passed on retry after a gateway startup timeout.
+- **Native Desktop** · Windows passed in both themes. Native macOS and Linux sessions and the [independent operator trial](PANTHEON.md#operator-trial-before-release) remain open.
 
 | Phase | In this candidate | Still open |
 | --- | --- | --- |

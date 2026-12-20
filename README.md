@@ -22,7 +22,7 @@ hermes plugins enable olympus
 hermes plugins list
 ```
 
-For a fresh catalog install, use `hermes plugins install olympus` as the first command. Keep controls disabled on 2.1.1.
+For a fresh catalog install, replace the first command with `hermes plugins install olympus`. The [catalog entry](https://github.com/NousResearch/hermes-agent/blob/main/plugin-catalog/olympus.yaml) currently points to 2.2.0. The commands above follow the default branch, which can include unreleased changes.
 
 **Already installed?** Use `hermes plugins update olympus`. Catalog installs follow the reviewed version. Check that the catalog lists 2.2.0 or newer before upgrading through it. Unpinned Git installs follow their tracked branch.
 
@@ -62,11 +62,13 @@ Use **Add to party** to choose profiles for this session. Select **Preview hando
 
 ### Choose a portrait
 
-With [local labels enabled](#controls-and-privacy), select an agent in **Pantheon** or open the dashboard agent inspector. Choose **[Change portrait](screenshots/portraits.png)**. Any profile can use Hermes, Apollo, Athena, Atlas, Clio or Iris. Olympus shows the Hermes display name when set and adds the profile name to distinguish duplicates.
+With [local labels enabled](#controls-and-privacy), select an agent in **Pantheon** or open the dashboard agent inspector. Olympus shows the Hermes display name when set and adds the profile name to distinguish duplicates.
+
+For a verified profile, open **[Change portrait](screenshots/portraits.png)** to choose Hermes, Apollo, Athena, Atlas, Clio or Iris.
 
 - **Automatic** keeps native avatars in Desktop lists. Pantheon details and the dashboard use the matching mythological profile name or a stable local choice.
 - **Hermes avatar** also uses the native avatar in Pantheon details. The dashboard shows an engraving so Desktop photos stay local.
-- **A named portrait** appears across Olympus views. It follows the profile through restarts, roster changes and ordinary Hermes renames in the same home. Choose **Automatic** to clear it.
+- **A named portrait** appears across Olympus views. It survives restarts and roster changes. A rename keeps the choice when Olympus can still identify the profile directory. Choose **Automatic** to clear it.
 
 Hiding local labels hides saved portraits and their controls. Olympus never changes your Hermes avatar. Moving a profile to another filesystem can reset the choice. See [storage limits](SECURITY.md).
 
@@ -78,11 +80,13 @@ An expired claim with recent activity or still inside the one-hour grace period 
 
 The dashboard can answer, retry, reclaim, reassign or assign Kanban work through Hermes. Each action asks for confirmation. Olympus reads the card again and shows the observed phase. A reclaimed review can return to **Review**. Changing the owner of a blocked card leaves it **Blocked**.
 
-If the state is unverified or the action log could not be confirmed, check the board before repeating an action. Answer posts a comment, rechecks the task and then requests Ready. If the comment was posted but the move could not be confirmed, check Kanban before posting again. Profiles without a verifiable identity, including symbolic links, remain visible but cannot be used for Kanban changes in Olympus. Rejected actions and partial answers stay visible after a queue refresh until you dismiss the notice or another action replaces it.
+- **Answer** posts a comment, checks the task again and then requests **Ready**. If the move fails, check for the comment in Kanban before posting again.
+- **Unconfirmed result or log entry** — Check the board before retrying. Rejected actions and partial answers stay visible after a queue refresh until dismissed or replaced.
+- **Unverified profile** — Olympus still monitors it, but blocks Kanban changes involving that profile. This includes profiles reached through symbolic links.
 
 Refresh Olympus after an upgrade. If a task or agent changes before confirmation, review it again. Hermes handles the final write separately. Keep controls off on shared boards where simultaneous edits could repeat work.
 
-For monitoring only, set these options in `$HERMES_HOME/config.yaml`. Keep the dashboard on localhost.
+To block Kanban changes and hide local labels, use these settings in `$HERMES_HOME/config.yaml`. Keep the dashboard on localhost.
 
 ```yaml
 dashboard:
@@ -91,7 +95,12 @@ dashboard:
     expose_local_labels: false
 ```
 
-Local labels are hidden by default. Use unquoted YAML booleans. Enable them only on a private machine to see titles, questions, job names and model labels. See [Security and privacy](SECURITY.md).
+The two settings are independent. Use unquoted YAML booleans.
+
+- `controls: false` blocks Kanban actions in Olympus. You can still track fixes locally.
+- `expose_local_labels: false` is the default. It hides titles, questions, job names, model labels and saved portraits. Set it to `true` only on a private machine. You can then change portraits even with Kanban controls off.
+
+See [Security and privacy](SECURITY.md).
 
 ## Optional alerts
 
@@ -106,7 +115,7 @@ Alerts rely on the Hermes scheduler. A stopped scheduler cannot report its own o
 
 ## Data and limits
 
-Olympus reads local Hermes stores across profiles, including sessions and messages in `state.db`, cron jobs, read-only execution ledgers, run output and usage records, Kanban databases, gateway state, profile and configuration files, skills and hub metadata, log tails and live delegation transcripts. It saves history, fixes, the action log and alert state in `$HERMES_HOME/plugin-data/olympus/`. Installing alerts also writes `$HERMES_HOME/scripts/olympus_alerts.py`.
+Olympus reads local Hermes stores across profiles, including sessions and messages in `state.db`, cron jobs, read-only execution ledgers, run output and usage records, Kanban databases, gateway state, profile and configuration files, skills and hub metadata, log tails and live delegation transcripts. It saves history, fixes, portrait preferences, the action log and alert state in `$HERMES_HOME/plugin-data/olympus/`. Installing alerts also writes `$HERMES_HOME/scripts/olympus_alerts.py`.
 
 Olympus makes no third-party network calls and stores no credentials. It asks Hermes which messaging platforms are configured without opening profile `.env` files. The [private API warning](SECURITY.md#gateway-detection) covers this lookup. Without the helper, the list can omit platforms configured only through environment variables. Gateway status and outage alerts are checked separately.
 
