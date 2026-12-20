@@ -50,17 +50,29 @@ Hermes avatars and original mythological artwork after reviewing the early icons
 4. Pending. Before expanding controls, compare time and wrong-agent decisions against
    Hermes Inbox with willing operators on their own data.
 
+## Profile recognition
+
+Operators can keep their Hermes naming conventions and choose a portrait in
+Olympus. Verify that inserting an earlier profile, renaming an agent or hiding
+labels never gives another agent its saved artwork or recent interventions.
+A portrait is a recognition aid. Only Hermes data informs a handoff.
+
 ## Release progress
 
-18 December 2026 · **Olympus 2.2.0** · [Release gates](RELEASE.md)
+19 December 2026 · **2.3.0 RC4** · [Release gates](RELEASE.md)
+
+- **Published** · [2.2.0](https://github.com/AIEngineerX/Olympus/releases/tag/v2.2.0) matches the [Hermes catalog pin](https://github.com/NousResearch/hermes-agent/commit/d76f2cc60f957145d0ddddc4dfa6175b52f65105).
+- **Candidate** · [PR #9](https://github.com/AIEngineerX/Olympus/pull/9) introduced Pantheon. [PR #10](https://github.com/AIEngineerX/Olympus/pull/10) improved control safety and board visibility. [PR #11](https://github.com/AIEngineerX/Olympus/pull/11) adds persistent portraits, claim checks, action feedback and Desktop navigation.
+- **Verified** · [CI on `7304e30`](https://github.com/AIEngineerX/Olympus/actions/runs/50550907673) passed on Windows, macOS and Linux with Hermes 1.0.6. Each platform ran 83 visual tests, 13 authenticated dashboard checks and Desktop preflight. Windows passed on retry after a gateway startup timeout.
+- **Native Desktop** · Windows passed in both themes. Native macOS and Linux sessions and the [independent operator trial](PANTHEON.md#operator-trial-before-release) remain open.
 
 | Phase | In this candidate | Still open |
 | --- | --- | --- |
 | 0 · Validate the need | Isolated installations and native Windows Desktop checks | Compare with Hermes Inbox and Webapp. No independent operator has validated usefulness on their own fleet. |
 | 1 · Diagnose scheduled work | Execution and delivery failures, a recovery notice, light and dark layouts, reduced motion and a narrower phone queue | Older or incomplete ledgers can omit attempts. A successful rerun cannot prove the original message arrived. |
-| 2 · Act safely | Confirmed Kanban actions and read-only job monitoring | Verify changed claims, partial answers and audit failures. Cron writes require an atomic host check of profile, revision and state. |
-| 3 · Understand workers | Real gateway checks, recent activity and stall warnings | Separate capacity waits from worker loss. Reconcile finished tasks with sessions that remain open. |
-| 4 · Route decisions | Approvals stay in Hermes | Require verified cross-profile routing, permission checks and settlement before considering a handoff. |
+| 2 · Act safely | Recheck the task and profile at confirmation. Show partial answers, observed task phases and failed log writes. Keep jobs read-only. | Link a later run to the intervention only with supporting evidence. Hermes can still accept a concurrent edit between the last check and the write. Cron changes need an atomic host check. |
+| 3 · Understand workers | Claim expiry checks, repeated blockers, shared limits and Desktop board navigation | A free slot cannot establish worker health. Reconcile finished tasks with sessions that remain open. |
+| 4 · Route decisions | Read-only comparison of party members, slots and required skill folders | Run the [operator trial](PANTHEON.md#operator-trial-before-release). Verify permissions, dispatch and outcomes before live handoffs. |
 
 Prioritize independent validation before adding controls. Compare time to
 identify the responsible profile and choose the right action, including

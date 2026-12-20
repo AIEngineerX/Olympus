@@ -274,8 +274,8 @@ class PrivacyContractTest(unittest.TestCase):
 
         health = plugin_api.collect_health([{"gateway_state": "running"}], [])
 
-        self.assertIn("Log tail", health["summary"])
-        self.assertNotIn("Recent Hermes logs", health["summary"])
+        self.assertIn("last lines of a log", health["summary"])
+        self.assertNotIn("recent", health["summary"].lower())
         self.assertEqual(health["log_scan_window"], "last 8KB per log file")
 
     def test_redaction_covers_json_style_secret_assignments(self):

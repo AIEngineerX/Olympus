@@ -22,7 +22,12 @@ the public internet.
   latest block event at confirmation. A stale tab without a revision must
   refresh. Reassignment checks the profile identity behind the selection.
   Answer posts a comment and checks the task again before requesting Ready.
-  Olympus records the outcome. Hermes 1.0.6 and 1.0.7 handle the final write
+  After acceptance, Olympus looks up the same board and card read-only.
+  Assignment checks the selected profile pin. The local history records an
+  operator request and the observed phase when available. A failed log write
+  raises a separate warning. Neither the browser report nor the read-back
+  proves a worker stopped or another run began.
+  Hermes 1.0.6 and 1.0.7 handle the final write
   separately. Another operator can still change the task between the check
   and the write. For shared boards that require atomic updates, leave
   Olympus controls off until Hermes accepts a conditional write.
@@ -33,7 +38,20 @@ the public internet.
   remains available. Omit the controls setting for the normal default or use
   an unquoted YAML boolean. Invalid control values disable Kanban writes.
 - Olympus' own routes write only to `$HERMES_HOME/plugin-data/olympus/`
-  (`POST /actions` for the action log, `POST`/`DELETE /fixes` for fix tracking).
+  for actions (`POST /actions`), fix tracking (`POST`/`DELETE /fixes`)
+  and local appearance (`POST /portrait`). The latter requires visible labels,
+  a current profile pin and the expected saved choice. Like fix tracking it
+  remains available with Kanban controls off. Only built-in choices are accepted.
+- Portraits and new owner links use a local directory fingerprint in the
+  Olympus history database. It stays server-side. Hiding labels suppresses
+  saved artwork and display names without erasing preferences. No Hermes
+  avatar data is copied. Legacy numbered records cannot prove ownership
+  and are left unassigned.
+- Moving a profile between filesystems can change its fingerprint. Where
+  neither creation time nor inode generation is available, Olympus uses the
+  original Hermes profile name with the device and directory number. Deleting
+  and recreating that same name on the same reused directory number can
+  associate old preferences and history on those filesystems.
 - No credential reveal routes.
 - No direct shell execution from HTTP requests.
 - SQLite reads use read-only connections. Routine history reads each profile’s
@@ -101,9 +119,10 @@ Before publishing or opening a PR:
 6. Run `npm audit --audit-level=moderate`.
 7. Search for private paths, tokens, usernames, private model names, and old
    project-specific references.
-8. Confirm generated files such as `.DS_Store`, `__pycache__`, screenshots, and
-   local database files are not staged.
+8. Keep `.DS_Store`, `__pycache__`, test artifacts and local databases out of
+   staging. Inspect any intentional [gallery updates](CONTRIBUTING.md#refresh-the-readme-images)
+   for private information.
 9. Confirm Olympus still uses Hermes dashboard auth and does not add direct
    unauthenticated routes.
-10. Confirm any new control goes through a Hermes endpoint, is confirmed,
+10. Confirm any new control that changes Hermes uses a Hermes endpoint, is confirmed,
     logged and covered by `dashboard.olympus.controls`, and is documented here.

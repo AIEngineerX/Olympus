@@ -210,7 +210,7 @@ test.describe("Olympus behaviour", () => {
     await popover.getByRole("textbox", { name: "Your answer" }).fill("Cover the EU market first.");
     await confirm.click();
 
-    await expect(page.locator(".olympus-notice")).toHaveText("Answer posted; back to ready: Which market should the pricing study cover?");
+    await expect(page.locator(".olympus-notice")).toContainText("Request accepted · status unverified: Which market should the pricing study cover?");
     await expect(page.locator(".olympus-banner .olympus-count")).toHaveText("8");
     const sent = await writes(page);
     expect(sent.slice(0, 2)).toEqual([
@@ -233,7 +233,7 @@ test.describe("Olympus behaviour", () => {
     await popover.getByRole("combobox").selectOption({ label: "Coder" });
     await popover.getByRole("button", { name: "Confirm" }).click();
 
-    await expect(page.locator(".olympus-notice")).toContainText("Reassigned: Review PR 412: payment retries");
+    await expect(page.locator(".olympus-notice")).toContainText("Request accepted · status unverified: Review PR 412: payment retries");
     const sent = await writes(page);
     expect(sent[0]).toEqual({
       method: "POST",
@@ -251,7 +251,7 @@ test.describe("Olympus behaviour", () => {
     await popover.getByRole("combobox").selectOption({ label: "Analyst" });
     await popover.getByRole("button", { name: "Confirm" }).click();
 
-    await expect(page.locator(".olympus-notice")).toContainText("Assigned: Summarise this week's support tickets");
+    await expect(page.locator(".olympus-notice")).toContainText("Request accepted · status unverified: Summarise this week's support tickets");
     const sent = await writes(page);
     expect(sent[0].body).toEqual({ profile: "analyst", reclaim_first: false, reason: "Reassigned from Olympus" });
     expect(new URLSearchParams(sent[1].query).get("agent")).toBe("profile:analyst");
@@ -276,7 +276,7 @@ test.describe("Olympus behaviour", () => {
   test("the inspector shows how the agent works, not a copy of the board", async ({ page }) => {
     await openPage(page, { state: "noisy", agent: "profile:coder" });
     const inspector = page.locator(".olympus-inspector");
-    await expect(inspector.locator(".olympus-setup")).toHaveText("model claude-sonnet-5-5 · 0 skills · shares the default gateway · loop hard stop unattended only");
+    await expect(inspector.locator(".olympus-setup")).toHaveText("model claude-sonnet-5-5 · 0 skills · shares the default gateway · loop protection for unattended runs only");
 
     const working = inspector.locator(".olympus-inspector-section").filter({ has: page.getByRole("heading", { name: "How it's working" }) });
     await expect(working.locator(".olympus-signals li")).toHaveCount(3);
@@ -459,12 +459,12 @@ test.describe("Olympus behaviour", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 
-  test("with controls off, nothing can act and items link to their Hermes page", async ({ page }) => {
+  test("with controls off, Kanban changes are unavailable and items link to Hermes", async ({ page }) => {
     await openPage(page, { state: "noisy", controls: "off" });
     await expect(page.locator(".olympus-banner .olympus-button")).toHaveCount(0);
     await expect(page.locator(".olympus-roster .olympus-button")).toHaveCount(0);
     await expect(bannerItem(page, "Answer needed").getByRole("link", { name: "Open Kanban" })).toBeVisible();
-    await expect(page.locator(".olympus-controls-off")).toContainText("dashboard.olympus.controls: false");
+    await expect(page.locator(".olympus-controls-off")).toHaveText("Kanban changes are off. You can still track fixes.");
     expect(await writes(page)).toEqual([]);
   });
 

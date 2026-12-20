@@ -151,12 +151,17 @@ the inspector sitting beside the roster.
 - **Artwork** follows the [Desktop design system](https://github.com/NousResearch/hermes-agent/blob/364f6582025d4c9c85690e1030924699f175b02d/apps/desktop/DESIGN.md#artwork).
   Leave the window background to Hermes. Use the original 3:1 summit engraving
   in the header at wide sizes only. Use the active foreground as ink.
+  After a slow first read, reveal it once over 540 ms. The connection
+  wing belongs to Hermes. Use the SDK rose loader after 180 ms on Desktop.
+  Highlight only new queue entries. Keep selection instant and show elapsed
+  time in text. Skip these effects for reduced motion.
 - **Agent portraits** use the SDK AgentOrb on Desktop. Resolve saved artwork
   only for visible labels on the active connection. Private rows override the
   image, color, index and inversion. Older SDKs keep silhouette marks.
   The dashboard uses eight original engravings on a 4 by 2 sheet with the
   Hermes lightening blend and high-contrast mask colors. They repeat after
-  eight agents. Always keep the label and status word beside the portrait.
+  eight slots for private profiles and the Hermes avatar option. Keep the label
+  and status word beside the portrait.
 - **History** pairs a seven-day grid with a keyboard-accessible attempt list.
   Distinguish execution and delivery in text. Animate only the selected
   detail opening, for 180 ms when motion is allowed.
@@ -167,7 +172,10 @@ Use the [Desktop artwork and motion guide](https://github.com/NousResearch/herme
 and SDK AgentOrb. Keep native identities in the roster and comparison.
 The inspected member gets an original engraved cameo on a warm ground
 in both themes. A public mythological name may select its own portrait.
-Otherwise rotate the six motifs by public slot. These can repeat and
+Otherwise choose from the six motifs by local profile identity. With labels
+visible, an explicit mythological choice takes precedence across both surfaces.
+The Hermes avatar option restores the native orb even in the detail view.
+Private profiles rotate motifs by anonymous position. Motifs can repeat and
 never imply a role or a capability. Fall back to the native identity
 when the local atlas is unavailable. Inherit Portal type, neutral surfaces and
 semantic ink. Keep status and identity visible without relying on colour.

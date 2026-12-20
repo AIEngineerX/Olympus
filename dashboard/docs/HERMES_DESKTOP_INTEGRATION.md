@@ -24,6 +24,12 @@ the `/olympus` route. It reads Olympus data through `ctx.rest` and uses
 jobs stay read-only in both hosts. The dashboard can also confirm Kanban
 changes through Hermes. Desktop does not expose those controls.
 
+Open Kanban uses the SDK route `/kanban` on the active connection.
+Verify the displayed board and owner. The link opens the board page
+without selecting a card or switching boards. When Hermes redirects
+to Chat because Kanban is disabled, **Check plugin** opens the plugin
+settings. Olympus never enables another plugin automatically.
+
 ## What the page shows today
 
 The operational queue comes first on Agents. Pin a profile for the current
@@ -36,6 +42,30 @@ the Hermes list for the active profile. Expand Advice for setup recommendations,
 fix tracking. Spend and backlog triage follow. The plugin never changes
 scheduled jobs. A newer, confirmed successful run can show a short recovery
 notice. That message describes execution and makes no claim of delivery.
+
+## Pantheon
+
+Select an owner in the [party view](../../screenshots/party.png). The page
+keeps party membership in memory. The overview supplies current board and
+host limits, profile usage and skill matches. Portraits use the authenticated
+`/pantheon-art` route. [Preview handoff](../../screenshots/handoff.png)
+compares eligible ready tasks without assigning or starting them. Check
+[what a match means](../../PANTHEON.md#what-the-prototype-can-decide).
+
+**Change portrait** uses `POST /portrait` to save a built-in choice for a
+verified profile. [Portrait preferences](../../README.md#choose-a-portrait)
+survive a restart. Pins and party membership last only for the page session.
+Choosing **Hermes avatar** uses the native Desktop avatar and keeps photos
+out of the dashboard.
+
+In a disposable home, fill the host while a reserve is idle. Confirm the
+shared limit takes precedence. Change the owner while a preview is open,
+refresh and verify the old comparison disappears. Check both themes,
+private labels and keyboard navigation. Confirm no card changed on preview.
+With labels visible, save a portrait and check the same profile in the
+dashboard after a refresh. Restart Desktop and confirm the choice persists.
+Hide labels and verify that the saved artwork and picker disappear. Restore
+labels and select **Automatic** to clear the preference.
 
 ## Cron safety
 

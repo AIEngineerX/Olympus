@@ -6,15 +6,52 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Choose one of six mythological portraits in Pantheon or the dashboard
+  inspector, keep the Hermes avatar or return to automatic artwork.
+  Visible profiles use Hermes display names and distinguish duplicates.
+- Pantheon in Hermes Desktop compares seven-day run outcomes, profile
+  slots and shared board and host limits. Choose a party for the session.
+- Preview a handoff for a ready task with explicit skill requirements.
+  Compare local skill folders and free slots without moving the task.
+  Confirm permissions and dependencies separately in Hermes.
+- Open Kanban from Desktop findings and handoff previews. See elapsed
+  time and repeated blockers that Hermes moved to Triage.
+- Use the Desktop rose loader on slow reads, reveal the summit once and
+  briefly highlight new incidents. Respect reduced motion and keep party
+  selection immediate.
+
 ### Fixed
 
-- Recheck Kanban task and profile identity at confirmation. Reject stale
-  requests, recheck after posting an answer and report partial completion.
+- Reject confirmations if a different profile takes the same name. Keep
+  reassignment labels distinct even when a display name includes a profile suffix.
+- Continue monitoring linked profiles while blocking Kanban changes when
+  Olympus cannot verify the profile. Hide raw task IDs in private error notices.
+- Keep rejected actions and partially posted answers visible after the queue
+  refreshes. Show verified outcomes in private history without exposing free text.
+- Keep inspector controls with the selected agent when switching between
+  Performance and Agents. Discard numbered profile links on reload and
+  continue polling after a rejected action and failed log write.
+- Wrap long profile names, improve gateway command contrast and show
+  the automatic portrait before selection. Pause Desktop working indicators
+  when the last refresh fails.
+- Keep saved portraits and new action and fix history with their owner when
+  profiles change order. Reject stale portrait edits and close an inspector
+  whose anonymous number now refers to someone else.
+- Check claim expiry again at confirmation. A recent heartbeat or an
+  expired claim inside the grace period no longer triggers a stall alarm.
+- Read the board after a Kanban action. Show Review after reclaim when
+  observed, flag cards that remain blocked and report log failures separately.
+- Recheck Kanban instructions, execution settings, ownership, worker claims
+  and profile identity at confirmation. Recheck after posting an answer.
+  If the move to Ready fails, show the posted result and remove Retry.
   Refresh old tabs before using controls.
 - Hide labels unless explicitly enabled and turn off Kanban controls when
-  Hermes reports a configuration error.
+  Hermes reports a configuration error or the controls value is invalid.
 - Keep scanning boards after malformed metadata, respect archived boards
-  with a UTF-8 byte order mark and withhold uncertain host totals.
+  with a UTF-8 byte order mark and withhold uncertain host totals. Show
+  an unavailable board when its metadata cannot be read.
 
 ### Security
 

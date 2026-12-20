@@ -67,6 +67,7 @@
 }
 
 .olympus-page code {
+  color: var(--olympus-fg);
   padding: 1px 5px;
   border-radius: var(--olympus-radius-sm);
   background: var(--color-muted);
@@ -204,6 +205,19 @@
   transition: opacity 180ms cubic-bezier(.2,.8,.2,1);
 }
 
+.olympus-log-warning, .olympus-check-board {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--olympus-fg);
+}
+
+.olympus-log-warning {
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
 .olympus-notice-shown {
   max-height: none;
   margin: -6px 0 12px;
@@ -310,6 +324,40 @@
 .olympus-portrait[data-portrait="5"] { background-position: 33.333% 100%; background-color: #9e7400; }
 .olympus-portrait[data-portrait="6"] { background-position: 66.667% 100%; background-color: #086b36; }
 .olympus-portrait[data-portrait="7"] { background-position: 100% 100%; background-color: #00696b; }
+
+.olympus-portrait[data-myth] {
+  background: #f6eddd url("./pantheon.webp") no-repeat;
+  background-size: 300% 200%;
+  background-blend-mode: multiply;
+  outline: 1px solid #9d773a;
+  outline-offset: -1px;
+}
+.olympus-portrait[data-myth="apollo"] { background-position: 50% 0; }
+.olympus-portrait[data-myth="athena"] { background-position: 100% 0; }
+.olympus-portrait[data-myth="atlas"] { background-position: 0 100%; }
+.olympus-portrait[data-myth="clio"] { background-position: 50% 100%; }
+.olympus-portrait[data-myth="iris"] { background-position: 100% 100%; }
+.olympus-inspector-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.olympus-inspector-name h2 { min-width: 0; }
+.olympus-customize { display: contents; }
+.olympus-customize > button { min-height: 44px; }
+.olympus-choices { flex-basis: 100%; min-width: 0; padding-block: 8px; font-size: 13px; }
+.olympus-myths { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.olympus-defaults { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; }
+.olympus-defaults .olympus-portrait { width: 24px; height: 24px; }
+.olympus-choices button {
+  display: flex; justify-content: center; align-items: center; gap: 6px; min-height: 44px;
+  padding: 8px 4px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+}
+.olympus-myths button { flex-direction: column; }
+.olympus-myths .olympus-portrait { width: 48px; height: 48px; }
+.olympus-choices button:hover { background: color-mix(in srgb,currentColor 5%,transparent); }
+.olympus-choices button[aria-pressed="true"] {
+  background: color-mix(in srgb,currentColor 9%,transparent);
+  box-shadow: inset 0 -2px currentColor;
+}
+.olympus-choices button:focus-visible { outline: 2px solid currentColor; }
+.olympus-choices button:disabled { opacity: .6; }
 
 .olympus-avatar-large {
   width: 40px;
@@ -851,6 +899,9 @@
 
 .olympus-agent-name {
   display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  white-space: normal;
+  overflow-wrap: anywhere;
   max-width: calc(100% - 42px);
   margin-left: 10px;
   vertical-align: middle;
@@ -1101,6 +1152,8 @@
 /* ------------------------------------------------------------------ */
 
 .olympus-inspector {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   margin: 0;
   width: auto;
   height: auto;
@@ -2789,6 +2842,10 @@ button.olympus-token-day {
 }
 
 .olympus-page button.olympus-floor-name {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
   font-size: 15px;
   font-weight: 600;
   text-decoration-color: transparent;
@@ -3078,6 +3135,13 @@ button.olympus-token-day {
 
 /* One activity mark per agent. Waiting and child rows stay still. */
 @media (prefers-reduced-motion: no-preference) {
+  .olympus-ink {
+    background: linear-gradient(108deg, var(--olympus-fg) 40%, transparent 60%) 0 0 / 300% 100%;
+    animation: olympus-ink 540ms ease-out;
+  }
+  @keyframes olympus-ink { from { background-position: 100% 0; } }
+
+  .olympus-new,
   .olympus-recovery {
     animation: olympus-confirm 180ms cubic-bezier(.2,.8,.2,1);
   }

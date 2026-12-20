@@ -13,12 +13,17 @@ those problems, or that blurs that boundary, will be sent back.
 - A working [Hermes Agent](https://github.com/NousResearch/hermes-agent) install (v0.21.7+) with a disposable `HERMES_HOME` for testing.
 - Python 3.10+ with PyYAML (`pip install pyyaml`; the standalone tests read
   `config.yaml` with it, Hermes itself uses its own loader) and Node.js.
-- For visual QA: run `npm ci` once, then `npx playwright install chromium`
-  if Chromium is not already installed for Playwright.
+- For visual checks, run `npm ci` and `npx playwright install chromium`.
+  Set `PLAYWRIGHT_BROWSERS_PATH=0` before installing Chromium and keep it
+  set when running tests. The authenticated dashboard test changes the home
+  directory. See [release checks](RELEASE.md#2-verify-before-committing).
 - Optional but recommended: a local clone of `hermes-agent` to validate
   assumptions (schemas, env vars, plugin SDK) against the real source.
 
 ## Repository layout
+
+See the [infrastructure map](INFRASTRUCTURE.md) for request paths, storage
+and failure modes. Update it when changing those boundaries.
 
 | Path | What it is |
 | --- | --- |
@@ -55,12 +60,13 @@ those problems, or that blurs that boundary, will be sent back.
 
 Every change must keep these invariants:
 
-- **Olympus never writes Hermes files or databases.** Changes to Hermes happen
-  only through Hermes' own HTTP endpoints, from a control the operator
-  confirmed, recorded in Olympus' action log, and only while
-  `dashboard.olympus.controls` is on. A new control needs a reported problem in
-  `PRODUCT.md` and a Hermes endpoint that already does the work.
-- **Olympus' own storage** lives in `$HERMES_HOME/plugin-data/olympus/` only.
+- **Open Hermes stores read-only.** Kanban changes require enabled controls,
+  operator confirmation and a Hermes endpoint. Record the outcome and report
+  any logging failure. A new control needs a reported problem in `PRODUCT.md`
+  and a Hermes endpoint that already does the work.
+- **Keep Olympus data in `$HERMES_HOME/plugin-data/olympus/`.** Fix tracking
+  and portrait preferences are independent of Kanban controls. The optional
+  alerts installer also copies a script into `$HERMES_HOME/scripts/`.
 - **No secrets in responses.** Run untrusted text through `redact_text`.
 - **No local paths** in public responses; no shell execution from request paths.
 - **SQLite is opened read-only** (`?mode=ro`) and defensively (tolerate missing
@@ -88,7 +94,7 @@ assuming — Hermes details are version-dependent.
 ## Verify before every commit
 
 ```bash
-npm run verify       # backend compiles, frontend parses, whitespace is clean
+npm run verify       # compile backend, run Python tests, parse dashboard JS, check whitespace
 npm run test:visual  # fixture-backed desktop/mobile visual smoke
 ```
 
@@ -121,7 +127,11 @@ npm run screenshots
 ```
 
 Review all seven browser captures in `screenshots/`. The separate
-`desktop.png` and `history.png` must come from the installed [native app](dashboard/docs/HERMES_DESKTOP_INTEGRATION.md).
+`desktop.png`, `history.png`, `party.png`, `portraits.png` and `handoff.png`
+must come from the
+installed [native app](dashboard/docs/HERMES_DESKTOP_INTEGRATION.md).
+Capture the same owner and workload in the light party and dark handoff views.
+Open **Change portrait** on a verified test profile with labels enabled.
 Use a disposable home and check every image for private information.
 
 ## Commit conventions
@@ -155,17 +165,26 @@ Mounted at `/api/plugins/olympus/` behind the Hermes dashboard session token:
 | Route | Purpose |
 | --- | --- |
 | `GET /artwork` | Packaged Mount Olympus WebP as a base64 string for Desktop |
-| `GET /overview` | Roster, Needs you, seven-day routine history, findings, backlog, skills, policy, spend |
+| `GET /pantheon-art` | Packaged portrait sheet as a base64 WebP for Desktop |
+| `POST /portrait?pin=&choice=&expected=` | Save or clear a local portrait preference for a verified profile with labels enabled |
+| `GET /overview` | Roster, Needs you, routine history, Pantheon limits and skill comparisons, findings, backlog, skills, policy, spend |
 | `GET /agent?ref=` | One agent's inspector |
 | `GET /performance?days=7\|30` | Run success, run time, tool failures and cost per agent, each against the window before |
 | `GET /performance/day?day=YYYY-MM-DD&agent=` | The runs started on one UTC day, newest 200, for the fleet or one agent |
 | `GET /live` | Open runs active in the last ten minutes with their subagents, batch progress and the last minute of tool calls |
 | `GET /run?ref=` | One run, step by step |
-| `GET /resolve?kind=&ref=&revision=` | Recheck the task revision and explicit `board`, or the profile pin. Stale and unversioned requests receive no ID. Disabled controls refuse resolution. |
-| `POST /actions` | Record a control in the action log |
+| `GET /resolve?kind=&ref=&revision=&board=` | Check a task revision on its explicit board or a profile pin at confirmation. Disabled controls, stale targets and cron requests return no ID. |
+| `POST /actions` | Log a Kanban result locally. For an accepted action with a board, recheck the card and report the observed outcome separately from log success. |
 | `POST /fixes?key=` / `DELETE /fixes?key=` | Start or stop tracking a finding you fixed |
 | `GET /open/session?ref=` | A session's Hermes chat link, or `null` if it is gone |
 | `GET /health` | Liveness and a coarse runtime summary |
+
+For `POST /portrait`, use the agent’s current `pin_key` as `pin` and
+`portrait_choice` as `expected`. Valid choices are `hermes`, `apollo`,
+`athena`, `atlas`, `clio`, `iris`, `native` (Hermes avatar) and `auto`
+(clear the override). A stale pin, changed preference, hidden labels or
+unsupported choice returns `{"saved": false}`. Refresh and check the
+profile before retrying. No avatar image is uploaded.
 
 ## Security
 

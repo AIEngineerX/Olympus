@@ -24,6 +24,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       PYTHONUTF8: "1"
+      # The authenticated test switches HOME. Keep Chromium with Playwright.
+      PLAYWRIGHT_BROWSERS_PATH: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -93,6 +95,19 @@ jobs:
         run: git diff --check HEAD^ HEAD
       - name: Visual smoke
         run: npm run test:visual
+      # The pinned dashboard requires Node 26 and the pnpm version in pm/lock.json.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "26"
+      - name: Build the pinned Hermes dashboard
+        working-directory: .hermes-source
+        run: |
+          npx --yes pnpm@12.15.0 install --filter web... --frozen-lockfile
+          node scripts/build/web.mjs
+      - name: Verify operator actions in the authenticated dashboard
+        env:
+          HERMES_SOURCE: ${{ github.workspace }}/.hermes-source
+        run: ./${{ matrix.hermes }} tests/hermes_frontend_contract.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

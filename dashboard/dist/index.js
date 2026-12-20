@@ -78,6 +78,12 @@
     return new URLSearchParams(window.location.search).get(name);
   }
 
+  // A numbered private alias can be reassigned between page loads. Never
+  // restore it from a link, even if the link predates this restriction.
+  function linkableAgent(id) {
+    return /^profile:profile_\d+$/.test(id) ? null : id;
+  }
+
   function writeParam(name, value) {
     const params = new URLSearchParams(window.location.search);
     if (value) params.set(name, value);
@@ -193,8 +199,59 @@
     return 1 + index % 7;
   }
 
-  function Emblem({ id, slot }) {
-    return el("span", { className: "olympus-portrait", "data-portrait": portraitIndex(id, slot), "aria-hidden": "true" });
+  const MYTHS = ["hermes", "apollo", "athena", "atlas", "clio", "iris"];
+
+  function Emblem({ agent }) {
+    return el("span", { className: "olympus-portrait", "data-portrait": portraitIndex(agent.id, agent.emblem),
+      "data-myth": MYTHS.includes(agent.portrait) ? agent.portrait : undefined, "aria-hidden": "true" });
+  }
+
+  function PortraitPicker({ agent, ctx }) {
+    const [open, setOpen] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState(false);
+    const trigger = useRef(null);
+    useEffect(() => {
+      if (open) trigger.current.closest(".olympus-inspector").scrollTop = 0;
+    }, [open]);
+    function close() {
+      setOpen(false);
+      trigger.current?.focus();
+    }
+    async function choose(choice) {
+      if (choice === agent.portrait_choice) return close();
+      setSaving(true);
+      setError(false);
+      try {
+        const query = new URLSearchParams({ pin: agent.pin_key, choice, expected: agent.portrait_choice });
+        const result = await SDK.fetchJSON(API + "/portrait?" + query, { method: "POST" });
+        if (result.saved) close();
+        else setError(true);
+        ctx.refresh();
+      } catch {
+        setError(true);
+      } finally {
+        setSaving(false);
+      }
+    }
+    function option(choice, label, icon) {
+      return el("button", { key: choice, type: "button", "aria-pressed": choice === agent.portrait_choice,
+        disabled: saving || ctx.loading, onClick: () => choose(choice) }, icon, label);
+    }
+    return el("div", { className: "olympus-customize", onKeyDown: event => {
+      if (open && event.key === "Escape") { event.stopPropagation(); event.preventDefault(); close(); }
+    } },
+      el("button", { type: "button", ref: trigger, className: "olympus-link-button", "aria-expanded": open,
+        onClick: () => setOpen(!open) }, open ? "Close portraits" : "Change portrait"),
+      open ? el("div", { className: "olympus-choices", role: "group", "aria-label": "Portrait for " + agent.label },
+        el("p", null, "Automatic picks a portrait for this profile. Hermes avatar shows an engraving here. Your photo stays in Desktop."),
+        el("div", { className: "olympus-myths" }, MYTHS.map(name => option(name, name[0].toUpperCase() + name.slice(1),
+          el(Emblem, { agent: { ...agent, portrait: name } })))),
+        el("div", { className: "olympus-defaults" }, option("auto", "Automatic",
+          agent.automatic_portrait && el(Emblem, { agent: { ...agent, portrait: agent.automatic_portrait } })),
+          option("native", "Hermes avatar", el(Emblem, { agent: { ...agent, portrait: "native" } }))),
+        error ? el("p", { role: "alert" }, "Could not confirm the portrait. Refresh and check the agent.") : null
+      ) : null);
   }
 
   function Avatar({ agent, size }) {
@@ -202,7 +259,7 @@
     return el("span", {
       className: cx("olympus-avatar", size === "large" && "olympus-avatar-large"),
       "aria-hidden": "true"
-    }, el(Emblem, { id: agent.id, slot: agent.emblem }));
+    }, el(Emblem, { agent }));
   }
 
   function StatusPill({ status, label, delegated }) {
@@ -275,22 +332,23 @@
     return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   }
 
+  class ControlError extends Error {}
+  class AnswerPosted extends ControlError {}
+
   async function resolveTarget(kind, ref, revision, board) {
     const query = new URLSearchParams({ kind, ref, revision: revision || "" });
     if (board) query.set("board", board);
     const found = await SDK.fetchJSON(API + "/resolve?" + query);
-    if (!found.allowed) throw new Error(found.reason || "Controls are off.");
-    if (!found.found) throw new Error("This item changed or is no longer available. Refresh and check its status before trying again.");
+    if (!found.allowed) throw new ControlError("Controls are off. Check your Olympus settings.");
+    if (!found.found) throw new ControlError("This item changed or is no longer available. Refresh and check its status before trying again.");
     return found;
   }
-
-  class AnswerPosted extends Error {}
 
   async function performAction(action, input) {
     const target = action.target;
     if (action.id === "fix") {
       const result = await SDK.fetchJSON(API + "/fixes?key=" + encodeURIComponent(target.ref), { method: "POST" });
-      if (!result.tracked) throw new Error("This finding already cleared.");
+      if (!result.tracked) throw new ControlError("This finding already cleared.");
       return result;
     }
     if (target.kind !== "task") throw new Error("This control is no longer available. Refresh Olympus.");
@@ -318,22 +376,22 @@
     }));
   }
 
-  function logAction(action, subject, agentId, ok, detail) {
-    if (action.id === "fix") return Promise.resolve();
-    const params = new URLSearchParams({ action: action.id, kind: action.target.kind, ref: action.target.ref, label: subject, ok: ok ? "true" : "false" });
-    if (agentId) params.set("agent", agentId);
-    if (detail) params.set("detail", detail);
-    return SDK.fetchJSON(API + "/actions?" + params.toString(), { method: "POST" }).catch(() => undefined);
-  }
+  const LOG_WARNING = "Could not confirm the action log. Check Kanban before acting again.";
 
-  const DONE_TEXT = {
-    answer: "Answer posted; back to ready",
-    retry: "Moved back to ready",
-    reclaim: "Worker stopped; back to ready",
-    reassign: "Reassigned",
-    assign: "Assigned",
-    fix: "Tracking your fix"
-  };
+  async function logAction(action, subject, agentId, ok, detail, ownerPin, destination) {
+    if (action.id === "fix") return { recorded: true };
+    const params = new URLSearchParams({ action: action.id, kind: action.target.kind, ref: action.target.ref, label: subject, ok: ok ? "true" : "false" });
+    if (ownerPin) params.set("owner_pin", ownerPin);
+    if (agentId) params.set("agent", agentId);
+    if (action.target.board) params.set("board", action.target.board);
+    if (destination) params.set("destination", destination);
+    if (detail) params.set("detail", detail);
+    try {
+      return await SDK.fetchJSON(API + "/actions?" + params.toString(), { method: "POST" });
+    } catch {
+      return { recorded: false };
+    }
+  }
 
   function ActionButton({ action, subject, agentId, agents, controls, onDone, primary }) {
     const [open, setOpen] = useState(false);
@@ -344,7 +402,7 @@
     const box = useRef(null);
     const trigger = useRef(null);
     const needsAgent = action.id === "reassign" || action.id === "assign";
-    const choices = asList(agents).filter((agent) => agent.id !== agentId);
+    const choices = asList(agents).filter((agent) => agent.id !== agentId && agent.can_assign !== false);
     const selected = choice && choices.find((a) => a.id === choice.id && a.pin_key === choice.pin_key);
 
     useEffect(() => {
@@ -386,22 +444,34 @@
 
     const name = action.target.name || subject;
 
-    function confirm() {
+    async function confirm() {
       setPhase("pending");
       setMessage("");
-      performAction(action, { text: text.trim(), agent: selected })
-        .then(() => {
-          setPhase("done");
-          setOpen(false);
-          logAction(action, name, agentId || selected?.id, true, null);
-          onDone(DONE_TEXT[action.id] + ": " + name);
-        })
-        .catch((error) => {
-          const reason = toErrorMessage(error);
-          setPhase(error instanceof AnswerPosted ? "posted" : "failed");
-          setMessage(reason);
-          logAction(action, name, agentId || selected?.id, false, reason);
-        });
+      const owner = agentId || selected?.id;
+      const ownerPin = agents?.find(agent => agent.id === owner)?.pin_key;
+      try {
+        await performAction(action, { text: text.trim(), agent: selected });
+      } catch (error) {
+        // Hermes errors can contain a raw task ID. Only persist Olympus wording.
+        const notice = error instanceof ControlError ? error.message : action.id === "fix"
+          ? "Could not track this fix. Refresh to check its status."
+          : "Could not confirm the action. Check Kanban before trying again.";
+        const reason = action.target.kind === "task" && !action.target.ref.startsWith("task:")
+          ? toErrorMessage(error) : notice;
+        const log = await logAction(action, name, owner, false, reason, ownerPin);
+        setPhase(error instanceof AnswerPosted ? "posted" : "failed");
+        setMessage(log?.recorded ? reason : reason + " " + LOG_WARNING);
+        // Refresh can remove this button along with its local explanation.
+        onDone(notice, !log?.recorded, action.id !== "fix", true);
+        return;
+      }
+      const log = await logAction(action, name, owner, true, null, ownerPin, selected?.pin_key);
+      const result = action.id === "fix" ? "Tracking your fix" : log?.outcome || "Request accepted · status unverified";
+      setMessage(result);
+      setPhase("done");
+      setOpen(false);
+      onDone(result + ": " + name, !log?.recorded, action.id !== "fix" &&
+        (!log?.outcome || log.check_board));
     }
 
     const blocked = (action.id === "answer" && !text.trim()) || (needsAgent && !selected) || phase === "pending";
@@ -419,7 +489,7 @@
         event.stopPropagation();
       }
     },
-      phase === "done" ? el("span", { className: "olympus-action-done", role: "status" }, DONE_TEXT[action.id] || "Done") : el("button", {
+      phase === "done" ? el("span", { className: "olympus-action-done", role: "status" }, message) : el("button", {
         type: "button",
         ref: trigger,
         className: cx("olympus-button", primary && "olympus-button-primary"),
@@ -521,7 +591,7 @@
       ),
       el("p", { className: "olympus-census", "aria-live": "polite" },
         data && data.agents ? census(summary, data.agents.agents) : data && data.static ? "Agents only: the Olympus backend is off" : "Reading your agents…"),
-      el("div", { className: "olympus-summit", "aria-hidden": "true" }),
+      el("div", { className: cx("olympus-summit", data?.reveal && "olympus-ink"), "aria-hidden": "true" }),
       el("div", { className: "olympus-header-meta" },
         el("span", { className: "olympus-updated" }, loading && !data ? "Loading" : updated ? "Updated " + updated : ""),
         chrome ? el("nav", { className: "olympus-views", "aria-label": "Olympus views" },
@@ -564,7 +634,7 @@
     const subject = item.title;
     const incident = item.kind === "cron_failed" && item.failure_label && item.job_label;
     const since = item.since ? (item.kind === "cron_failed" ? ago(item.since, ctx.now) : elapsed(item.since, ctx.now)) : null;
-    return el("li", { className: cx("olympus-queue-item", own && "olympus-queue-item-own", incident && "olympus-incident") },
+    return el("li", { className: cx("olympus-queue-item", Date.now() - item.arrived < 500 && "olympus-new", own && "olympus-queue-item-own", incident && "olympus-incident") },
       own || incident ? null : el(Avatar, { agent: item.agent && ctx.agentById[item.agent.id] || item.agent }),
       el("div", { className: "olympus-queue-text" },
         incident ? el("span", { className: "olympus-incident-stage" }, item.failure_label,
@@ -712,7 +782,7 @@
       el("p", null, days[0] + " – " + days[6] + " · UTC · Select a day to inspect attempts. Days with failures stay marked after a retry."),
       unreadable.length ? el("p", { role: "status" }, "Could not read routines for " + unreadable.join(", ")) : null,
       omitted ? el("p", null, omitted + " more routines outside this preview. Check Hermes for the full list.") : null,
-      !rows.length ? el("p", null, "No routines found in readable profiles.") : null,
+      !rows.length ? el("p", null, unreadable.length ? "No scheduled routines found in the profiles checked." : "No scheduled routines found.") : null,
       rows.length ? el("div", { className: "olympus-week-row olympus-week-head", "aria-hidden": true },
         el("span", null, "Routine and agent"),
         el("div", { className: "olympus-week-days" }, days.map((day) =>
@@ -725,7 +795,7 @@
         const unavailable = job.coverage === "unavailable";
         return el("div", { key: job.id, className: "olympus-week-row" },
           el("div", { className: "olympus-week-label" },
-            agent ? el(Emblem, { id: agent.id, slot: agent.emblem }) : null,
+            agent ? el(Emblem, { agent }) : null,
             el("div", null, el("strong", null, job.label), el("small", null, agent?.label),
               job.coverage === "limited" ? el("small", null, "Partial history") : null)),
           unavailable ? el("p", null, "History unavailable") :
@@ -939,7 +1009,9 @@
       plural(Number(s.skills || 0), "skill"),
       gateway,
       asList(s.platforms).length ? "on " + s.platforms.join(", ") : null,
-      "loop hard stop " + (s.loop_stop || "unknown") + (s.max_turns ? ", max " + s.max_turns + " turns" : "")
+      { "unattended only": "loop protection for unattended runs only", "all sessions": "loop protection for all sessions",
+        off: "loop protection off" }[s.loop_stop] || "loop protection unknown",
+      s.max_turns ? "up to " + s.max_turns + " turns" : null
     ].filter(Boolean).join(" · ");
   }
 
@@ -1014,11 +1086,12 @@
   // The head every side panel shares: a back control for the narrow layout,
   // the avatar, the title with its lines of detail, and the controls with
   // the close button last.
-  function InspectorHead({ backLabel, agent, title, details, controls, closeLabel, onClose }) {
+  function InspectorHead({ backLabel, agent, title, picker, details, controls, closeLabel, onClose }) {
     return el("div", { className: "olympus-inspector-head" },
       el("button", { type: "button", className: "olympus-back", onClick: onClose }, backLabel),
       agent ? el(Avatar, { agent, size: "large" }) : null,
-      el("div", { className: "olympus-inspector-title" }, el("h2", null, title), details),
+      el("div", { className: "olympus-inspector-title" },
+        el("div", { className: "olympus-inspector-name" }, el("h2", null, title), picker), details),
       el("div", { className: "olympus-inspector-controls" },
         controls,
         el("button", { type: "button", className: "olympus-close", "aria-label": closeLabel, onClick: onClose }, "×")
@@ -1027,14 +1100,15 @@
   }
 
   function Inspector({ agentId, detail, error, ctx, onClose }) {
-    const row = ctx.agentById[agentId];
-    const agent = (detail && detail.agent) || row;
+    const agent = ctx.agentById[agentId];
     if (!agent) return null;
+    if (detail && (detail.agent.id !== agentId || detail.agent.pin_key !== agent.pin_key)) detail = null;
     const usage = (detail && detail.usage) || {};
     const success = (detail && detail.success) || {};
     return el(InspectorPanel, { key: agentId, label: "Agent " + agent.label, onClose },
       el(InspectorHead, {
         backLabel: "Back to agents", agent, title: agent.label, closeLabel: "Close inspector", onClose,
+        picker: agent.portrait_choice && agent.pin_key ? el(PortraitPicker, { key: agent.pin_key, agent, ctx }) : null,
         details: [
           el("p", { key: "role" }, agent.role || ROLE_TEXT[agent.role_state] || ""),
           agent.setup ? el("p", { key: "setup", className: "olympus-setup" }, setupLine(agent.setup)) : null,
@@ -1050,6 +1124,7 @@
           el("a", { key: "open", className: "olympus-link", href: routeLink("/profiles") }, "Open in Hermes")
         ]
       }),
+      ctx.feedback,
       error ? el("p", { className: "olympus-error-text", role: "alert" }, "Could not load this agent: " + error) : null,
       !detail && !error ? el(RosterSkeleton) : null,
       detail && detail.start_gateway ? el("p", { className: "olympus-note" }, "No active gateway detected for this profile. To start one, use ", el("code", null, detail.start_gateway), ".") : null,
@@ -1764,8 +1839,9 @@
 
   function LiveView({ ctx, poll }) {
     const { live, error, freshRefs, settled } = poll;
-    const lanes = asList(live && live.lanes);
-    const idle = asList(live && live.idle);
+    const current = agent => !agent.pin_key || ctx.agentById[agent.id]?.pin_key === agent.pin_key;
+    const lanes = asList(live && live.lanes).filter(lane => current(lane.agent));
+    const idle = asList(live && live.idle).filter(current);
     // The header already says when Olympus last read Hermes, so this view
     // adds one census line, and with nothing running, one sentence.
     return el("div", { className: "olympus-live" },
@@ -2114,7 +2190,8 @@
       census: rosterCensus(summary, agents.length)
         .concat(live ? [children ? plural(children, "subagent") + " running" : "no subagents running"] : []).join(" · "),
       stations: agents.map((agent) => {
-        const runs = lanes[agent.id] ? asList(lanes[agent.id].runs) : [];
+        const lane = lanes[agent.id];
+        const runs = lane && (!lane.agent.pin_key || lane.agent.pin_key === agent.pin_key) ? asList(lane.runs) : [];
         const line = glanceText(agent);
         const ticks = [];
         const sats = [];
@@ -2137,7 +2214,7 @@
           state: agent.status_label || "Not checked",
           text: line.text,
           since: line.since ? elapsed(line.since, now) : "",
-          emblem: agent.emblem,
+          emblem: agent.emblem, portrait: agent.portrait,
           calls: !runs.length ? "" : ticks.length
             ? plural(ticks.length, "call") + " in the last minute" + (failedCalls ? ", " + failedCalls + " failed" : "")
             : "no calls in the last minute",
@@ -2236,6 +2313,8 @@
   function updateStation(st, row, opts, animate) {
     st.root.dataset.status = row.status;
     st.emblem.dataset.portrait = portraitIndex(row.id, row.emblem);
+    if (MYTHS.includes(row.portrait)) st.emblem.dataset.myth = row.portrait;
+    else delete st.emblem.dataset.myth;
     st.root.setAttribute("aria-label", row.label + ": " + row.state);
     st.node.setAttribute("aria-label", "Open " + row.label);
     st.pill.className = cx("olympus-status olympus-status-" + row.status,
@@ -2673,12 +2752,14 @@
     const [days, setDays] = useState(readParam("days") === "30" ? 30 : 7);
     const [runRef, setRunRef] = useState(readParam("run"));
     const [day, setDay] = useState(readParam("day"));
-    const [selected, setSelected] = useState(readParam("agent"));
+    const [selected, setSelected] = useState(() => linkableAgent(readParam("agent")));
     const [detail, setDetail] = useState(null);
     const [detailError, setDetailError] = useState(null);
     const [sort, setSort] = useState("status");
     const [pins, setPins] = useState([]);
     const [notice, setNotice] = useState(null);
+    const [logWarning, setLogWarning] = useState(false);
+    const incidentKeys = useRef(null);
     const [recovered, setRecovered] = useState([]);
     const previousQueue = useRef([]);
     useEffect(() => {
@@ -2694,6 +2775,8 @@
     const mounted = useRef(true);
     const pollTimer = useRef(null);
     const selectedRef = useRef(selected);
+    const selectedPin = useRef(null);
+    const refreshPending = useRef(false);
     const lastRow = useRef(null);
 
     function clock() {
@@ -2705,6 +2788,10 @@
       return SDK.fetchJSON(API + "/agent?ref=" + encodeURIComponent(agentId))
         .then((next) => {
           if (!mounted.current || selectedRef.current !== agentId) return;
+          if (next?.found && selectedPin.current && next.agent.pin_key !== selectedPin.current) {
+            closeAgent();
+            return;
+          }
           if (next && next.found) {
             setDetail(next);
             setDetailError(null);
@@ -2740,7 +2827,16 @@
           }
           setRecovered(confirmed);
           previousQueue.current = watching;
-          setData(next);
+          if (selectedRef.current) {
+            const current = asList(next.agents?.agents).find(a => a.id === selectedRef.current);
+            if (selectedPin.current && selectedPin.current !== current?.pin_key) closeAgent();
+            else selectedPin.current = current?.pin_key;
+          }
+          const prior = incidentKeys.current;
+          const items = asList(next.needs_you);
+          incidentKeys.current = new Set(items.map(item => item.key));
+          setData({ ...next, reveal: !prior && received - started >= 180,
+            needs_you: items.map(item => prior && !prior.has(item.key) ? { ...item, arrived: Date.now() } : item) });
           setError(null);
           window.requestAnimationFrame(() => {
             if (!mounted.current) return;
@@ -2761,12 +2857,14 @@
           inFlight.current = false;
           if (!mounted.current) return;
           setLoading(false);
-          pollTimer.current = window.setTimeout(load, POLL_INTERVAL_MS);
+          pollTimer.current = window.setTimeout(load, refreshPending.current ? 0 : POLL_INTERVAL_MS);
+          refreshPending.current = false;
         });
     }
 
     useEffect(() => {
       mounted.current = true;
+      if (readParam("agent") && !selectedRef.current) writeParam("agent", null);
       load();
       return () => {
         mounted.current = false;
@@ -2775,18 +2873,23 @@
       };
     }, []);
 
+    function selectAgent(agentId) {
+      selectedRef.current = agentId;
+      selectedPin.current = agentById[agentId]?.pin_key;
+      setSelected(agentId);
+      setDetail(null);
+      setDetailError(null);
+      writeParam("agent", linkableAgent(agentId));
+      loadDetail(agentId);
+    }
+
     function openAgent(agentId) {
       const active = document.activeElement;
       if (active && active.matches && active.matches("tr[data-agent]")) lastRow.current = active.getAttribute("data-agent");
       else lastRow.current = agentId;
-      selectedRef.current = agentId;
-      setSelected(agentId);
-      setDetail(null);
-      setDetailError(null);
+      selectAgent(agentId);
       setView("agents");
       writeParam("view", null);
-      writeParam("agent", agentId);
-      loadDetail(agentId);
     }
 
     function showRun(ref) {
@@ -2801,9 +2904,7 @@
         return;
       }
       lastRow.current = agentId;
-      selectedRef.current = agentId;
-      setSelected(agentId);
-      writeParam("agent", agentId);
+      selectAgent(agentId);
       setDay(null);
       writeParam("day", null);
       showRun(null);
@@ -2818,6 +2919,9 @@
       writeParam("day", value);
       if (value && !agentId && selectedRef.current) {
         selectedRef.current = null;
+        selectedPin.current = null;
+        setDetail(null);
+        setDetailError(null);
         setSelected(null);
         writeParam("agent", null);
       }
@@ -2832,6 +2936,7 @@
     function closeAgent() {
       const back = lastRow.current;
       selectedRef.current = null;
+      selectedPin.current = null;
       setSelected(null);
       setDetail(null);
       writeParam("agent", null);
@@ -2855,14 +2960,19 @@
 
     // After a control succeeds, say so (the item it fixed usually leaves the
     // queue on the refresh) and refresh at once so the change shows.
-    function onActionDone(message) {
+    function refresh() {
+      if (inFlight.current) refreshPending.current = true;
+      else load();
+    }
+
+    function onActionDone(message, missedLog, checkBoard, failed = false) {
+      if (missedLog) setLogWarning(true);
       if (message) {
-        setNotice(message);
+        setNotice({ message, checkBoard, failed });
         window.clearTimeout(noticeTimer.current);
-        noticeTimer.current = window.setTimeout(() => setNotice(null), NOTICE_MS);
+        if (!failed) noticeTimer.current = window.setTimeout(() => setNotice(null), NOTICE_MS);
       }
-      window.clearTimeout(pollTimer.current);
-      if (!inFlight.current) load();
+      refresh();
     }
 
     // A glance popup (the browsers without Document Picture-in-Picture)
@@ -2954,9 +3064,18 @@
       openPerformance: () => changeView("performance"),
       // A session's steps live in the run view under Performance.
       openRun: openRunHere,
-      onActionDone
+      onActionDone,
+      loading,
+      refresh,
+      feedback: el(React.Fragment, null,
+        el("p", { className: cx("olympus-notice", notice && "olympus-notice-shown", (notice?.checkBoard || notice?.failed) && "olympus-check-board"), role: notice?.failed ? "alert" : "status" },
+          notice?.message || "", notice?.checkBoard ? el("a", { className: "olympus-link", href: routeLink("/kanban") }, "Open Kanban") : null,
+          notice?.failed ? el("button", { type: "button", className: "olympus-button", onClick: () => setNotice(null) }, "Dismiss") : null),
+        logWarning ? el("div", { className: "olympus-log-warning", role: "alert" },
+          LOG_WARNING,
+          el("button", { type: "button", className: "olympus-button", onClick: () => setLogWarning(false) }, "Dismiss")) : null)
     };
-    const open = selected && (agentById[selected] || detail);
+    const open = selected && agentById[selected];
 
     let body;
     if (error) body = el("p", { className: "olympus-error-text", role: "alert" }, "Olympus could not read Hermes: " + error);
@@ -2967,7 +3086,7 @@
     else if (view === "live") body = el(LiveView, { ctx, poll: livePoll });
     else if (view === "floor") body = el(FloorView, { ctx, data, live: livePoll });
     else if (view === "glance") body = el(GlanceView, { data, now, onOpen: openFromGlance, glance, onOpenRun: openRunFromGlance });
-    else if (view === "performance") body = el(PerformanceView, { ctx, days, onDays: changeDays, selected, onSelect: selectPerformance, runRef, onRun: showRun, day, onDay: pickDay });
+    else if (view === "performance") body = el(PerformanceView, { key: JSON.stringify(agents.map(a => [a.id, a.pin_key, a.portrait]).sort()), ctx, days, onDays: changeDays, selected, onSelect: selectPerformance, runRef, onRun: showRun, day, onDay: pickDay });
     else body = el(React.Fragment, null,
       recovered.length ? el("div", { className: "olympus-recovery", role: "status" },
         recovered.map((item) => el("p", { key: item.key }, item.label + " · New run succeeded"))) : null,
@@ -2976,7 +3095,8 @@
         el("div", { className: "olympus-roster-wrap" },
           el(Roster, { agents, queue: data.needs_you, selected, ctx, sort, onSort: setSort }),
           el(EmptyNote, { agents }),
-          !ctx.controls ? el("p", { className: "olympus-muted olympus-controls-off" }, "Controls are off. Check your Hermes configuration or keep dashboard.olympus.controls: false for read-only monitoring.") : null
+          !ctx.controls ? el("p", { className: "olympus-muted olympus-controls-off" }, "Kanban changes are off. You can still track fixes" +
+            (agents.some(a => a.portrait_choice) ? " and choose portraits." : ".")) : null
         ),
         open ? el(Inspector, { agentId: selected, detail, error: detailError, ctx, onClose: closeAgent }) : null
       )
@@ -2984,7 +3104,7 @@
 
     return el("div", { className: cx("olympus-page", (view === "live" || view === "floor") && livePoll.error && "olympus-stale") },
       el(Header, { data, view, onView: changeView, loading, now, popout }),
-      el("p", { className: cx("olympus-notice", notice && "olympus-notice-shown"), role: "status" }, notice || ""),
+      open && view === "agents" && !error ? null : ctx.feedback,
       body
     );
   }
